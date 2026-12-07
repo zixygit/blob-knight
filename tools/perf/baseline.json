@@ -1,0 +1,177 @@
+{
+  "generatedAt": "2026-12-07T19:28:35.077Z",
+  "viewport": "1280x720",
+  "batch": 10,
+  "sampleBatches": 30,
+  "budget": {
+    "p95": 8,
+    "max": 16.67
+  },
+  "rows": [
+    {
+      "scene": "empty",
+      "mode": "combined",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.063,
+      "p50": 0.06,
+      "p95": 0.1,
+      "p99": 0.11,
+      "max": 0.11
+    },
+    {
+      "scene": "empty",
+      "mode": "update",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.004,
+      "p50": 0,
+      "p95": 0.01,
+      "p99": 0.02,
+      "max": 0.02
+    },
+    {
+      "scene": "empty",
+      "mode": "draw",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.057,
+      "p50": 0.05,
+      "p95": 0.08,
+      "p99": 0.12,
+      "max": 0.12
+    },
+    {
+      "scene": "light",
+      "mode": "combined",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.337,
+      "p50": 0.32,
+      "p95": 0.58,
+      "p99": 0.62,
+      "max": 0.62
+    },
+    {
+      "scene": "light",
+      "mode": "update",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.035,
+      "p50": 0.03,
+      "p95": 0.06,
+      "p99": 0.09,
+      "max": 0.09
+    },
+    {
+      "scene": "light",
+      "mode": "draw",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.224,
+      "p50": 0.22,
+      "p95": 0.25,
+      "p99": 0.26,
+      "max": 0.26
+    },
+    {
+      "scene": "normal",
+      "mode": "combined",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.7,
+      "p50": 0.7,
+      "p95": 0.91,
+      "p99": 1.29,
+      "max": 1.29
+    },
+    {
+      "scene": "normal",
+      "mode": "update",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.107,
+      "p50": 0.11,
+      "p95": 0.13,
+      "p99": 0.14,
+      "max": 0.14
+    },
+    {
+      "scene": "normal",
+      "mode": "draw",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.519,
+      "p50": 0.5,
+      "p95": 0.63,
+      "p99": 0.8,
+      "max": 0.8
+    },
+    {
+      "scene": "heavy",
+      "mode": "combined",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.865,
+      "p50": 0.82,
+      "p95": 1.24,
+      "p99": 1.59,
+      "max": 1.59
+    },
+    {
+      "scene": "heavy",
+      "mode": "update",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.111,
+      "p50": 0.11,
+      "p95": 0.14,
+      "p99": 0.14,
+      "max": 0.14
+    },
+    {
+      "scene": "heavy",
+      "mode": "draw",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.858,
+      "p50": 0.84,
+      "p95": 0.93,
+      "p99": 1.06,
+      "max": 1.06
+    },
+    {
+      "scene": "stress",
+      "mode": "combined",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.805,
+      "p50": 0.78,
+      "p95": 1.14,
+      "p99": 1.2,
+      "max": 1.2
+    },
+    {
+      "scene": "stress",
+      "mode": "update",
+      "samples": 30,
+      "frames": 300,
+      "mean": 0.119,
+      "p50": 0.11,
+      "p95": 0.16,
+      "p99": 0.17,
+      "max": 0.17
+    },
+    {
+      "scene": "stress",
+      "mode": "draw",
+      "samples": 30,
+      "frames": 300,
+      "mean": 1.643,
+      "p50": 1.62,
+      "p95": 1.78,
+      "p99": 1.98,
+      "max": 1.98
+    }
+  ]
+}
