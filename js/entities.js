@@ -68,6 +68,7 @@ class Enemy {
     this.fearT = 0;       // idea 29: low-HP flee
     // idea 30: elite modifiers
     this.eliteMod = def.eliteMod || null;
+    this.flankSide = Math.random() < 0.5 ? -1 : 1;
   }
 
   update(dt, game) {
@@ -167,14 +168,16 @@ class Enemy {
     /* chapter two: banner-buffed allies move faster for this frame */
     const baseSpeed = this.speed;
     if (this.buffedT > 0) this.speed = Math.round(baseSpeed * 1.3);
+    /* set default speed for steer() */
+    const moveSpeed = this.speed;
     switch (this.kind) {
-      case "chaser":   this.behaveChaser(dt, game, p); break;
-      case "brute":    this.behaveChaser(dt, game, p); break;
-      case "elite":    this.behaveChaser(dt, game, p); break;
+      case "chaser":   this.behaveChaser(dt, game, p, moveSpeed); break;
+      case "brute":    this.behaveChaser(dt, game, p, moveSpeed); break;
+      case "elite":    this.behaveChaser(dt, game, p, moveSpeed); break;
       case "shooter":  this.behaveShooter(dt, game, p); break;
-      case "freezer":  this.behaveShooter(dt, game, p); break;   // same kiting AI, chilling shots
+      case "freezer":  this.behaveShooter(dt, game, p); break;
       case "bomber":   this.behaveBomber(dt, game, p); break;
-      case "charger":  this.behaveCharger(dt, game, p); break;
+      case "charger":  this.behaveCharger(dt, game, p, moveSpeed); break;
       case "phantom":  this.behavePhantom(dt, game, p); break;
       case "summoner": this.behaveSummoner(dt, game, p); break;
       case "splitter": this.behaveSplitter(dt, game, p); break;
@@ -187,20 +190,20 @@ class Enemy {
       /* chapter two: the sundered depths */
       case "acid":      this.behaveAcid(dt, game, p); break;
       case "drone":     this.behaveDrone(dt, game, p); break;
-      case "assassin":  this.behaveAssassin(dt, game, p); break;
+      case "assassin":  this.behaveAssassin(dt, game, p, moveSpeed); break;
       case "gazer":     this.behaveGazer(dt, game, p); break;
-      case "berserker": this.behaveBerserker(dt, game, p); break;
-      case "hunter":    this.behaveHunter(dt, game, p); break;
+      case "berserker": this.behaveBerserker(dt, game, p, moveSpeed); break;
+      case "hunter":    this.behaveHunter(dt, game, p, moveSpeed); break;
       case "commander": this.behaveCommander(dt, game, p); break;
       case "tentacle":  this.behaveTentacle(dt, game, p); break;
       case "trapper":   this.behaveTrapper(dt, game, p); break;
-      case "blink_assassin": this.behaveBlinkAssassin(dt, game, p); break;
+      case "blink_assassin": this.behaveBlinkAssassin(dt, game, p, moveSpeed); break;
       case "siege_drone": this.behaveSiegeDrone(dt, game, p); break;
-      case "mimic_knight": this.behaveMimicKnight(dt, game, p); break;
+      case "mimic_knight": this.behaveMimicKnight(dt, game, p, moveSpeed); break;
       case "plague_crawler": this.behavePlagueCrawler(dt, game, p); break;
       case "rift_mage": this.behaveRiftMage(dt, game, p); break;
       case "executioner": this.behaveExecutioner(dt, game, p); break;
-      case "chain_beast": this.behaveChainBeast(dt, game, p); break;
+      case "chain_beast": this.behaveChainBeast(dt, game, p, moveSpeed); break;
       case "bolt_eater":  this.behaveBoltEater(dt, game, p); break;
       /* replayability: mini-bosses + the gilded mimic */
       case "mb_warden":     this.behaveMBWarden(dt, game, p); break;
@@ -218,11 +221,89 @@ class Enemy {
     this.y = clamp(this.y, CFG.MARGIN, CFG.H - CFG.MARGIN);
   }
 
+  /* ---------- steering ---------- */
+  /* steer toward a target, sliding around obstacle rects if blocked.
+     opts = { speed, targetX, targetY, flank (0..1) }
+     returns { dx, dy } the actual movement this frame */
+  steer(dt, opts = {}) {
+    const speed = opts.speed || this.speed;
+    const tx = opts.targetX !== undefined ? opts.targetX : opts.p.x;
+    const ty = opts.targetY !== undefined ? opts.targetY : opts.p.y;
+    const flank = opts.flank !== undefined ? opts.flank : 0;
+
+    /* desired direction toward target */
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    let ax = dx / d;
+    let ay = dy / d;
+
+    /* if flank is enabled and we're far enough from the player, offset toward a shoulder */
+    if (flank && d > 70) {
+      const perpX = -ay; const perpY = ax;   // 90° CCW
+      const norm = Math.hypot(perpX, perpY) || 1;
+      ax += (perpX / norm) * (flankSide * 46) * flank;
+      ay += (perpY / norm) * (flankSide * 46) * flank;
+    }
+
+    /* check for obstacle blocking within ~90 px ahead */
+    const ox = this.x + ax * 90;
+    const oy = this.y + ay * 90;
+    let blocked = false;
+    for (const o of game.obstacles || []) {
+      /* circle vs rect: closest point on rect to circle centre */
+      const nx = Math.max(o.x, Math.min(this.x, o.x + o.w));
+      const ny = Math.max(o.y, Math.min(this.y, o.y + o.h));
+      if (Math.hypot(this.x - nx, this.y - ny) < this.r + 50) {
+        /* the straight segment intersects the rect — slide around it */
+        /* find tangential direction: push along the closest edge */
+        const cx = Math.max(o.x, Math.min(this.x, o.x + o.w));
+        const cy = Math.max(o.y, Math.min(this.y, o.y + o.h));
+        const tx2 = this.x - cx, ty2 = this.y - cy;
+        const len = Math.hypot(tx2, ty2) || 1;
+        const txN = tx2 / len, tyN = ty2 / len;
+        /* push away from the closest corner */
+        const corners = [
+          { x: o.x, y: o.y }, { x: o.x + o.w, y: o.y },
+          { x: o.x, y: o.y + o.h }, { x: o.x + o.w, y: o.y + o.h }
+        ];
+        let best = 0, bestD = 1/0;
+        for (let i = 0; i < 4; i++) {
+          const dxc = this.x - corners[i].x, dyc = this.y - corners[i].y;
+          const cd = dx*dxc + dy*dyc;
+          if (cd < bestD) { bestD = cd; best = i; }
+        }
+        /* choose tangential direction away from that corner */
+        const side = best;
+        const tanX = -((side === 1 || side === 0) ? 1 : -1) * (side % 2 === 0 ? tyN : txN);
+        const tanY = -((side === 3 || side === 2) ? 1 : -1) * (side % 2 === 0 ? txN : tyN);
+        /* combine forward with tangential */
+        const fwdMag = Math.hypot(ax, ay);
+        ax = (ax * 0.7 + tanX * 0.3) * fwdMag;
+        ay = (ay * 0.7 + tanY * 0.3) * fwdMag;
+        blocked = true;
+        break;
+      }
+    }
+
+    /* apply movement */
+    const moveX = ax * speed * dt;
+    const moveY = ay * speed * dt;
+    this.x += moveX;
+    this.y += moveY;
+    this.clamp();
+
+    /* return the actual direction (for setting this.dir if desired) */
+    return { dx: ax, dy: ay, blocked };
+  }
+
   /* melee: chase + contact damage */
-  behaveChaser(dt, game, p) {
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    this.x += Math.cos(ang) * this.speed * dt;
-    this.y += Math.sin(ang) * this.speed * dt;
+  behaveChaser(dt, game, p, moveSpeed) {
+    const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+    const { dx, dy, blocked } = this.steer(dt, opts);
+    if (!blocked) {
+      this.dir = Math.atan2(dy, dx);
+    }
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
       this.cooldown = 0.9;
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -562,9 +643,11 @@ class Enemy {
   }
 
   /* assassin: circles → vanishes → reappears behind you (telegraphed) → 3-slash combo → retreats */
-  behaveAssassin(dt, game, p) {
+  behaveAssassin(dt, game, p, moveSpeed) {
     if (!this.aState) { this.aState = "stalk"; this.atkT = rand(1.5, this.teleCd || 5); }
     if (this.aState === "stalk") {
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
       const d = Math.max(1, dist(this, p));
       const toP = Math.atan2(p.y - this.y, p.x - this.x);
       const tangent = toP + Math.PI / 2;
@@ -572,8 +655,8 @@ class Enemy {
       if (d < 200) { mx -= Math.cos(toP); my -= Math.sin(toP); }
       else if (d > 240) { mx += Math.cos(toP); my += Math.sin(toP); }
       const len = Math.hypot(mx, my) || 1;
-      this.x += mx / len * this.speed * dt;
-      this.y += my / len * this.speed * dt;
+      this.x += mx / len * dx * this.speed * dt;
+      this.y += my / len * dy * this.speed * dt;
       this.atkT -= dt;
       if (this.atkT <= 0) {
         this.aState = "vanish"; this.vT = 0.7; this.phased = true;
@@ -676,16 +759,14 @@ class Enemy {
   }
 
   /* berserker: rages harder at 66% and 33% HP — the roar pause is the opening */
-  behaveBerserker(dt, game, p) {
+  behaveBerserker(dt, game, p, moveSpeed) {
     if (this.rageStage === undefined) this.rageStage = 0;
     if (this.roarT > 0) { this.roarT -= dt; return; }
     const frac = this.hp / this.maxHp;
     if (this.rageStage < 1 && frac < 0.66) this.enterRage(game, 1);
     else if (this.rageStage < 2 && frac < 0.33) this.enterRage(game, 2);
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    const sp = this.speed * (1 + this.rageStage * 0.4);
-    this.x += Math.cos(ang) * sp * dt;
-    this.y += Math.sin(ang) * sp * dt;
+    const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+    const { dx, dy } = this.steer(dt, opts);
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
       this.cooldown = [0.9, 0.6, 0.4][this.rageStage];
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -701,11 +782,12 @@ class Enemy {
   }
 
   /* hunter: strikes where you're GOING — the orange ring marks the predicted spot */
-  behaveHunter(dt, game, p) {
+  behaveHunter(dt, game, p, moveSpeed) {
     if (this.hDashT > 0) {
-      this.hDashT -= dt;
-      this.x += Math.cos(this.hDashAng) * 520 * dt;
-      this.y += Math.sin(this.hDashAng) * 520 * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * 520 * dt;
+      this.y += dy * 520 * dt;
       if (dist(this, p) < this.r + p.r) {
         game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
         this.hDashT = 0;
@@ -805,12 +887,13 @@ class Enemy {
   }
 
   /* Blink Assassin — tracks, vanishes, reappears offset, telegraph, dash, retreat */
-  behaveBlinkAssassin(dt, game, p) {
+  behaveBlinkAssassin(dt, game, p, moveSpeed) {
     if (!this.baState) { this.baState = "track"; this.baT = rand(1.2, this.dashCd || 4.5); }
     if (this.baState === "track") {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * 0.85 * dt;
-      this.y += Math.sin(ang) * this.speed * 0.85 * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * this.speed * 0.85 * dt;
+      this.y += dy * this.speed * 0.85 * dt;
       this.baT -= dt;
       if (this.baT <= 0 && dist(this, p) < 280) {
         this.baState = "vanish"; this.baT = 0.4;
@@ -1015,9 +1098,10 @@ class Enemy {
     }
     const d = dist(this, p);
     if (d > this.r + p.r + 18) {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * dt;
-      this.y += Math.sin(ang) * this.speed * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * this.speed * dt;
+      this.y += dy * this.speed * dt;
     } else if (this.cooldown <= 0) {
       // telegraph large slam
       if (!this.slamTelegraph) {
