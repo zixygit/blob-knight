@@ -14,6 +14,12 @@ function draw(game) {
   const L = LEVELS[game.G.level] || LEVELS[1];
   ctx.clearRect(0, 0, CFG.W, CFG.H);
 
+  /* idea 86: camera follow with lookahead */
+  const cam = game.G.camera;
+  if (!SETTINGS.reduceMotion) {
+    ctx.translate(cam.x, cam.y);
+  }
+
   /* idea 82: animated title screen (menu phase) */
   if (game.G.phase === "menu") {
     ctx.fillStyle = "#12101e";

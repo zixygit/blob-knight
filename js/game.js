@@ -32,6 +32,12 @@ const G = {
   className: "KNIGHT",                        // idea 20
   meta: { essence: 0, lvls: { hp: 0, atk: 0, gold: 0, potion: 0, crit: 0 } }, // idea 19
   slowmoT: 0,                                 // idea 31: boss phase cinematics
+  camera: {                                     // idea 86: smooth follow with lookahead
+    x: 0, y: 0,                                 // target world position
+    vx: 0, vy: 0,                               // smoothed velocity
+    t: 0.15,                                    // smoothing time constant
+    offsetX: 0, offsetY: 0                      // lookahead offset (velocity * t)
+  },
   dmgTaken: 0,                                // idea 38: boss grade
   bossRush: false,                            // idea 36
   doubleBoss: false,                          // idea 37
@@ -1355,6 +1361,19 @@ function update(dt) {
       p.dashBufferT = 0;
       tryDash();
     }
+    /* idea 86: smooth camera follow with lookahead */
+    const cam = G.camera;
+    const targetX = p.x - cam.offsetX;
+    const targetY = p.y - cam.offsetY;
+    /* velocity is player movement this frame */
+    cam.vx = (p.x - (cam.vx * 0.9)) * 0.1 + cam.vx * 0.9; /* simple exponential */
+    cam.vy = (p.y - (cam.vy * 0.9)) * 0.1 + cam.vy * 0.9;
+    /* lookahead: offset by a fraction of player velocity */
+    cam.offsetX = (p.vx || 0) * 0.4;
+    cam.offsetY = (p.vy || 0) * 0.4;
+    /* exponential smoothing toward target */
+    cam.x += (targetX - cam.x) / cam.t;
+    cam.y += (targetY - cam.y) / cam.t;
   }
   G.slowT = Math.max(0, G.slowT - dt);
   G.chainCd = Math.max(0, (G.chainCd || 0) - dt);
