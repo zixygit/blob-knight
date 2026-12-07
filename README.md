@@ -11,7 +11,6 @@ A vanilla-JS canvas action RPG — no engines, no frameworks. You are the last o
 **Online (mobile + desktop):** https://zixygit.github.io/blob-knight/
 
 ```
-cd rpg2d
 npm install && npm run dev      # Vite dev server → http://localhost:8123
 ```
 
@@ -52,8 +51,18 @@ Touch (mobile): on-screen joystick + button cluster (sword, ranged, bomb, dash, 
 
 ## Tests / tooling
 
-- `npm run build` — Vite production bundle → `dist/`
+```bash
+npm run dev            # Vite dev server → http://localhost:8123
+npm test               # Playwright suite (39 specs)
+npm run perf           # frame-cost probe (ms/frame at 5 entity counts)
+npm run perf:compare   # diff against tools/perf/baseline.json
+npm run verify         # tests + perf regression check + production build
+```
+
+- `npm run build` — Vite production bundle → `dist/` (gitignored; the live site
+  is served from the repo root, which needs no build step)
 - `src-tauri/` — Tauri desktop wrapper
+- `docs/` — architecture, conventions, workstreams, roadmap, backlog
 
 ## Data
 
