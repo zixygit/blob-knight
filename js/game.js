@@ -127,8 +127,9 @@ addEventListener("keyup", e => {
   keys[e.key.toLowerCase()] = false;
   if (e.key.toLowerCase() === KM().attack && G.charging) {
     G.charging = false;
-    if (G.chargeT >= 0.6) tryHeavy(); else weaponAttack(game);
+    const heavy = G.chargeT >= 0.6;
     G.chargeT = 0;
+    queuePrimary(heavy);
   }
 });
 addEventListener("pointerdown", () => SFX.unlock(), { once: true });
@@ -639,6 +640,18 @@ function playerDamage() {
   return { d: dmg, crit };
 }
 
+/* input buffering: a press during recovery is remembered briefly and fires
+   the moment the cooldown clears, instead of being dropped */
+const ATTACK_BUFFER = 0.2;
+function queuePrimary(heavy) {
+  const p = game.player;
+  if (!p || G.phase !== "play") return;
+  if ((G.attackLockT || 0) > 0) return;                 // disabled by a curse
+  if (p.attackCd <= 0) { if (heavy) tryHeavy(); else weaponAttack(game); return; }
+  p.bufferT = ATTACK_BUFFER;
+  p.bufferHeavy = heavy;
+}
+
 /* idea 15: charged heavy attack */
 function tryHeavy() {
   if (G.phase !== "play" || !game.player || game.player.attackCd > 0) return;
@@ -1059,7 +1072,11 @@ function drinkPotion() {
 function tryDash() {
   if (G.phase !== "play" || !game.player) return;
   const p = game.player;
-  if (p.dashT > 0 || p.dashCd > 0) return;
+  if (p.dashT > 0 || p.dashCd > 0) {
+    /* remember the press if the dash is nearly ready again */
+    if (p.dashCd > 0 && G.stamina >= STAMINA.dashCost) p.dashBufferT = 0.12;
+    return;
+  }
   if (G.stamina < STAMINA.dashCost) { flash("TOO TIRED — stamina low", "#9a90b8"); return; }  // idea 14
   G.stamina -= STAMINA.dashCost;
   p.dashT = CFG.DASH_TIME;
@@ -1320,11 +1337,24 @@ function update(dt) {
   for (const a of game.arcs || []) a.t -= dt;                  // idea 7: slash afterimages
   game.arcs = (game.arcs || []).filter(a => a.t > 0);
   if (game.player) {
-    game.player.attackCd = Math.max(0, game.player.attackCd - dt);
-    game.player.swing = Math.max(0, game.player.swing - dt);
-    game.player.hurtT = Math.max(0, game.player.hurtT - dt);
-    game.player.dashCd = Math.max(0, game.player.dashCd - dt);
-    game.player.lavaT = Math.max(0, (game.player.lavaT || 0) - dt);
+    const p = game.player;
+    p.attackCd = Math.max(0, p.attackCd - dt);
+    p.swing = Math.max(0, p.swing - dt);
+    p.hurtT = Math.max(0, p.hurtT - dt);
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    p.lavaT = Math.max(0, (p.lavaT || 0) - dt);
+    p.bufferT = Math.max(0, (p.bufferT || 0) - dt);
+    p.dashBufferT = Math.max(0, (p.dashBufferT || 0) - dt);
+    /* buffered inputs fire the moment the cooldown clears */
+    if (G.phase === "play" && p.bufferT > 0 && p.attackCd <= 0) {
+      const heavy = p.bufferHeavy;
+      p.bufferT = 0; p.bufferHeavy = false;
+      if (heavy) tryHeavy(); else weaponAttack(game);
+    }
+    if (G.phase === "play" && p.dashBufferT > 0 && p.dashCd <= 0) {
+      p.dashBufferT = 0;
+      tryDash();
+    }
   }
   G.slowT = Math.max(0, G.slowT - dt);
   G.chainCd = Math.max(0, (G.chainCd || 0) - dt);

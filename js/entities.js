@@ -18,6 +18,9 @@ class Player {
     this.vx = 0; this.vy = 0;   // chapter two: velocity sample for predictive foes
     this.mvx = 0; this.mvy = 0; // smoothed movement velocity — see the feel pass in update()
     this.dustT = 0;             // footstep dust throttle
+    this.bufferT = 0;           // queued primary attack (input buffering)
+    this.bufferHeavy = false;   // the queued attack was a charged slam
+    this.dashBufferT = 0;       // queued dash
   }
 }
 

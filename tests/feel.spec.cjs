@@ -151,4 +151,61 @@ test.describe("BLOB KNIGHT feel", () => {
     /* it actually travelled */
     expect(out.x).toBeGreaterThan(320);
   });
+
+  test("a press during recovery is buffered, not dropped", async ({ page }) => {
+    await page.goto("http://localhost:8123/index.html");
+
+    const out = await page.evaluate(() => {
+      STATS.runs = 1;
+      beginGame();
+      game.enemies.length = 0;
+      game.projectiles.length = 0;
+      game.hazardZones.length = 0;
+      G.phase = "play";
+      G.hitStop = 0;
+      G.slowmoT = 0;
+      G.attackLockT = 0;
+      G.hp = 100;
+      G.maxHp = 100;
+
+      const p = game.player;
+      p.dropT = 0;
+      p.dashT = 0;
+      p.x = 300; p.y = 300;
+      p.swing = 0;
+
+      const dt = 1 / 60;
+
+      /* --- press lands just before the cooldown clears --- */
+      p.attackCd = 0.12;
+      queuePrimary(false);
+      const bufferedAtPress = p.bufferT;
+      for (let i = 0; i < 12; i++) update(dt);
+      const afterBuffer = { swing: p.swing, attackCd: p.attackCd };
+
+      /* --- press lands far too early: buffer must expire --- */
+      p.attackCd = 0.6;
+      p.swing = 0;
+      p.bufferT = 0;
+      queuePrimary(false);
+      for (let i = 0; i < 20; i++) update(dt);   // 0.33 s — buffer is long gone
+      const expiredBuffer = p.bufferT;
+      for (let i = 0; i < 30; i++) update(dt);   // cooldown clears with no buffered press
+      const afterExpiry = { swing: p.swing, attackCd: p.attackCd };
+
+      return { bufferedAtPress, afterBuffer, expiredBuffer, afterExpiry };
+    });
+
+    /* the press was remembered */
+    expect(out.bufferedAtPress).toBeGreaterThan(0);
+
+    /* and it fired as soon as the cooldown cleared */
+    expect(out.afterBuffer.swing).toBeGreaterThan(0.2);
+    expect(out.afterBuffer.attackCd).toBeGreaterThan(0.1);
+
+    /* a press too early expires instead of firing late */
+    expect(out.expiredBuffer).toBe(0);
+    expect(out.afterExpiry.swing).toBeLessThan(0.05);
+    expect(out.afterExpiry.attackCd).toBe(0);
+  });
 });
