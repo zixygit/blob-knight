@@ -1511,10 +1511,10 @@ function update(dt) {
       p.mvy += dvy * k;
     }
   } else {
-    /* release: coast to a stop in ~70 ms */
+    /* release: coast to a stop in ~50 ms */
     const spd = Math.hypot(p.mvx, p.mvy);
     if (spd > 0) {
-      const k = Math.max(0, 1 - ((maxSp / 0.07) * combatDt) / spd);
+      const k = Math.max(0, 1 - ((maxSp / 0.05) * combatDt) / spd);
       p.mvx *= k; p.mvy *= k;
       if (spd < 4) { p.mvx = 0; p.mvy = 0; }
     }
