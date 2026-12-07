@@ -16,6 +16,8 @@ class Player {
     this.dashCd = 0;     // dash recharge
     this.dashAng = 0;
     this.vx = 0; this.vy = 0;   // chapter two: velocity sample for predictive foes
+    this.mvx = 0; this.mvy = 0; // smoothed movement velocity — see the feel pass in update()
+    this.dustT = 0;             // footstep dust throttle
   }
 }
 

@@ -1066,6 +1066,18 @@ function tryDash() {
   p.dashCd = CFG.DASH_CD;
   p.dashAng = p.dir;
   game.effects.push({ type: "waveflash", x: p.x, y: p.y, t: 0.3 });
+  /* kick up dust behind the dash so the burst has weight */
+  for (let i = 0; i < 5; i++) {
+    game.effects.push({
+      type: "spark",
+      x: p.x - Math.cos(p.dashAng) * p.r * 0.5,
+      y: p.y - Math.sin(p.dashAng) * p.r * 0.5,
+      vx: -Math.cos(p.dashAng) * rand(30, 90) + (Math.random() - 0.5) * 40,
+      vy: -Math.sin(p.dashAng) * rand(30, 90) + (Math.random() - 0.5) * 40,
+      t: 0.3,
+      color: "#6fc3ff",
+    });
+  }
   SFX.dash();
 }
 
@@ -1422,16 +1434,67 @@ function update(dt) {
     syncDashHud(); syncChainHud();
     return;
   }
+  /* movement feel: accelerate into a direction, glide out of it.
+     Dash overrides input and drops back to run speed when it ends. */
+  const maxSp = CFG.PLAYER.speed * (G.spdMult || 1) * (G.tempSpdT > 0 ? 1.3 : 1) * (G.slowT > 0 ? 0.55 : 1);
   if (p.dashT > 0) {
     p.dashT -= combatDt;
     const sp = CFG.PLAYER.speed * CFG.DASH_SPEED;
-    p.x = clamp(p.x + Math.cos(p.dashAng) * sp * combatDt, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    p.y = clamp(p.y + Math.sin(p.dashAng) * sp * combatDt, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    p.mvx = Math.cos(p.dashAng) * sp;
+    p.mvy = Math.sin(p.dashAng) * sp;
+    if (p.dashT <= 0) {
+      /* dash ends: keep the direction, shed the burst speed */
+      const spd = Math.hypot(p.mvx, p.mvy) || 1;
+      const k = Math.min(1, maxSp / spd);
+      p.mvx *= k; p.mvy *= k;
+    }
   } else if (dx || dy) {
     const len = Math.hypot(dx, dy);
-    const sp = CFG.PLAYER.speed * (G.spdMult || 1) * (G.tempSpdT > 0 ? 1.3 : 1) * (G.slowT > 0 ? 0.55 : 1);
-    p.x = clamp(p.x + (dx / len) * sp * combatDt, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    p.y = clamp(p.y + (dy / len) * sp * combatDt, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    const tx = (dx / len) * maxSp, ty = (dy / len) * maxSp;
+    /* turning around is snappier than starting from rest */
+    const reversing = tx * p.mvx + ty * p.mvy < 0;
+    const step = (maxSp / (reversing ? 0.055 : 0.09)) * combatDt;
+    const dvx = tx - p.mvx, dvy = ty - p.mvy;
+    const dv = Math.hypot(dvx, dvy);
+    if (dv > 0) {
+      const k = dv <= step ? 1 : step / dv;
+      p.mvx += dvx * k;
+      p.mvy += dvy * k;
+    }
+  } else {
+    /* release: coast to a stop in ~70 ms */
+    const spd = Math.hypot(p.mvx, p.mvy);
+    if (spd > 0) {
+      const k = Math.max(0, 1 - ((maxSp / 0.07) * combatDt) / spd);
+      p.mvx *= k; p.mvy *= k;
+      if (spd < 4) { p.mvx = 0; p.mvy = 0; }
+    }
+  }
+  {
+    const nx = p.x + p.mvx * combatDt;
+    const ny = p.y + p.mvy * combatDt;
+    const cx = clamp(nx, CFG.MARGIN, CFG.W - CFG.MARGIN);
+    const cy = clamp(ny, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    if (cx !== nx) p.mvx = 0;
+    if (cy !== ny) p.mvy = 0;
+    p.x = cx; p.y = cy;
+  }
+  /* footstep dust while running — throttled, so it costs nothing */
+  p.dustT = Math.max(0, (p.dustT || 0) - combatDt);
+  {
+    const spd = Math.hypot(p.mvx, p.mvy);
+    if (spd > maxSp * 0.55 && p.dustT <= 0) {
+      p.dustT = 0.16;
+      game.effects.push({
+        type: "spark",
+        x: p.x - p.mvx * 0.015,
+        y: p.y + p.r * 0.65,
+        vx: -p.mvx * 0.10 + (Math.random() - 0.5) * 14,
+        vy: -8 - Math.random() * 12,
+        t: 0.3,
+        color: "#6b6478",
+      });
+    }
   }
 
   /* idea 69: gamepad buttons (A=attack, B=dash, X=potion, LB=pause) */
