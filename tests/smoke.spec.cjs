@@ -258,8 +258,9 @@ test.describe("BLOB KNIGHT smoke", () => {
     expect(layout.hudBottom).toBeLessThanOrEqual(layout.cvTop + 1);
     /* gear chips fully inside the strip (no clipping / overlap) */
     expect(layout.gearBottom).toBeLessThanOrEqual(layout.hudBottomR);
-    /* the cluster is live on touch devices */
-    expect(layout.btns.length).toBe(7);
+    /* the cluster is live on touch devices (8 since the chain-pull button) */
+    expect(layout.btns.length).toBe(8);
+    expect(layout.btns.find(b => b.id === "tChain")).toBeTruthy();
     /* attack is the big anchor button */
     const atk = layout.btns.find(b => b.id === "tAttack");
     expect(atk.w).toBeGreaterThan(100);
