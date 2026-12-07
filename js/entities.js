@@ -62,6 +62,7 @@ class Enemy {
 
     // idea 21: standardized telegraph — flash + marker before an attack
     this.telegraph = 0;
+    this.flankSide = Math.random() < 0.5 ? -1 : 1;
     this.fearT = 0;       // idea 29: low-HP flee
     // idea 30: elite modifiers
     this.eliteMod = def.eliteMod || null;
@@ -72,6 +73,7 @@ class Enemy {
     /* FRENZY modifier quickens every foe's tempo */
     const tempo = (this.eliteMod === "FRANTIC" ? 2 : 1) * ((G.mod && G.mod.frenzy) ? 1.35 : 1);
     this.cooldown = Math.max(0, this.cooldown - dt * tempo);
+    this.telegraph = Math.max(0, (this.telegraph || 0) - dt);
     this.hurtT = Math.max(0, this.hurtT - dt);
     /* shield windows (boss phases, parries, WARDING) decay every frame — without this the first lord stays BLOCKED forever */
     this.shieldT = Math.max(0, (this.shieldT || 0) - dt);
@@ -215,11 +217,123 @@ class Enemy {
     this.y = clamp(this.y, CFG.MARGIN, CFG.H - CFG.MARGIN);
   }
 
+  // idea 31: shared steering — obstacle avoidance + flocking direction
+  steer(dt, game, p, speed, opts = {}) {
+    const { flank = 0, target } = opts;
+    const t = target || p;
+
+    // Compute vector to target
+    const dx = t.x - this.x;
+    const dy = t.y - this.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist === 0) {
+      this.clamp();
+      return;
+    }
+
+    // If flank is enabled and enemy is more than ~70px from player,
+    // aim at a point offset perpendicular to the player's facing
+    let targetX = t.x, targetY = t.y;
+    if (flank && dist > 70) {
+      const offsetAngle = p.dir + (flank * Math.PI / 2);
+      targetX = p.x + Math.cos(offsetAngle) * 46;
+      targetY = p.y + Math.sin(offsetAngle) * 46;
+    }
+
+    // Recompute direction to (possibly offset) target
+    const dx2 = targetX - this.x;
+    const dy2 = targetY - this.y;
+    const dist2 = Math.hypot(dx2, dy2);
+
+    if (dist2 === 0) {
+      this.clamp();
+      return;
+    }
+
+    // Normalized direction
+    const nx = dx2 / dist2;
+    const ny = dy2 / dist2;
+
+    // Check for obstacle blocking the straight path within ~90px
+    let blocked = false;
+
+    // Only check if target is within 90px ahead
+    if (dist2 < 90 && game.obstacles) {
+      for (const obs of game.obstacles) {
+        // Line-segment vs AABB intersection check
+        const x1 = this.x, y1 = this.y, x2 = targetX, y2 = targetY;
+        const rx = obs.x, ry = obs.y, rw = obs.w, rh = obs.h;
+        const rx2 = rx + rw, ry2 = ry + rh;
+
+        // Quick reject: segment entirely outside an edge
+        if (x1 < rx && x2 < rx) continue;
+        if (x1 > rx2 && x2 > rx2) continue;
+        if (y1 < ry && y2 < ry) continue;
+        if (y1 > ry2 && y2 > ry2) continue;
+
+        // Find closest point on segment to rectangle center
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+
+        // Project rectangle center onto line
+        let t = ((rx - x1) * dx + (ry - y1) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+
+        const closestX = x1 + t * dx;
+        const closestY = y1 + t * dy;
+
+        // Check if closest point is within rectangle
+        if (closestX >= rx && closestX <= rx2 && closestY >= ry && closestY <= ry2) {
+          blocked = true;
+          break;
+        }
+
+        // Also check if endpoints are inside rectangle
+        if ((x1 >= rx && x1 <= rx2 && y1 >= ry && y1 <= ry2) ||
+            (x2 >= rx && x2 <= rx2 && y2 >= ry && y2 <= ry2)) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+
+    let moveX = 0, moveY = 0;
+
+    if (blocked) {
+      // Tangential avoidance: slide around the obstacle
+      // Perpendicular to direction-to-target
+      const px = -ny;
+      const py = nx;
+
+      // Normalize
+      const pl = Math.hypot(px, py);
+      if (pl > 0) {
+        px /= pl;
+        py /= pl;
+      }
+
+      // Slide distance
+      const slideDist = 30;
+      moveX = px * slideDist;
+      moveY = py * slideDist;
+    } else {
+      // Direct movement toward target
+      moveX = nx * speed * dt;
+      moveY = ny * speed * dt;
+    }
+
+    // Apply movement
+    this.x += moveX;
+    this.y += moveY;
+    this.clamp();
+  }
+
   /* melee: chase + contact damage */
   behaveChaser(dt, game, p) {
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    this.x += Math.cos(ang) * this.speed * dt;
-    this.y += Math.sin(ang) * this.speed * dt;
+    const dir = this.steer(dt, game, p, this.speed);
+    this.dir = Math.atan2(dir.y, dir.x);
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
       this.cooldown = 0.9;
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -623,11 +737,10 @@ class Enemy {
       if (this.sT <= 0) {
         this.sT = 0.22;
         this.slashes--;
-        const ang = Math.atan2(p.y - this.y, p.x - this.x);
-        this.x += Math.cos(ang) * 70;
-        this.y += Math.sin(ang) * 70;
+        const dir = this.steer(dt, game, p, this.speed);
+        this.dir = Math.atan2(dir.y, dir.x);
         game.arcs = game.arcs || [];
-        game.arcs.push({ ang, t: 0.2 });
+        game.arcs.push({ ang: this.dir, t: 0.2 });
         if (dist(this, p) < this.r + p.r + 10) game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
         SFX.hit();
         if (this.slashes <= 0) { this.aState = "flee"; this.fT = 0.5; }
@@ -679,11 +792,11 @@ class Enemy {
     const frac = this.hp / this.maxHp;
     if (this.rageStage < 1 && frac < 0.66) this.enterRage(game, 1);
     else if (this.rageStage < 2 && frac < 0.33) this.enterRage(game, 2);
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
     const sp = this.speed * (1 + this.rageStage * 0.4);
-    this.x += Math.cos(ang) * sp * dt;
-    this.y += Math.sin(ang) * sp * dt;
+    const dir = this.steer(dt, game, p, sp);
+    this.dir = Math.atan2(dir.y, dir.x);
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
+      this.telegraph = 0.3;
       this.cooldown = [0.9, 0.6, 0.4][this.rageStage];
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
     }
@@ -704,6 +817,7 @@ class Enemy {
       this.x += Math.cos(this.hDashAng) * 520 * dt;
       this.y += Math.sin(this.hDashAng) * 520 * dt;
       if (dist(this, p) < this.r + p.r) {
+        this.telegraph = 0.3;
         game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
         this.hDashT = 0;
       }
@@ -725,8 +839,8 @@ class Enemy {
     if (d < 200) { mx -= Math.cos(toP) * 1.4; my -= Math.sin(toP) * 1.4; }
     else if (d > 260) { mx += Math.cos(toP) * 1.4; my += Math.sin(toP) * 1.4; }
     const len = Math.hypot(mx, my) || 1;
-    this.x += mx / len * this.speed * dt;
-    this.y += my / len * this.speed * dt;
+    const dir = this.steer(dt, game, p, this.speed);
+    this.dir = Math.atan2(dir.y, dir.x);
     this.huntT = (this.huntT === undefined ? rand(1.5, this.huntCd || 3.6) : this.huntT) - dt;
     if (this.huntT <= 0 && d < 340) {
       this.huntT = this.huntCd || 3.6;
@@ -805,9 +919,8 @@ class Enemy {
   behaveBlinkAssassin(dt, game, p) {
     if (!this.baState) { this.baState = "track"; this.baT = rand(1.2, this.dashCd || 4.5); }
     if (this.baState === "track") {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * 0.85 * dt;
-      this.y += Math.sin(ang) * this.speed * 0.85 * dt;
+      const dir = this.steer(dt, game, p, this.speed * 0.85);
+      this.dir = Math.atan2(dir.y, dir.x);
       this.baT -= dt;
       if (this.baT <= 0 && dist(this, p) < 280) {
         this.baState = "vanish"; this.baT = 0.4;
@@ -917,6 +1030,7 @@ class Enemy {
       // blocked — telegraph counter
       if (!this.counterTelegraph) {
         this.counterTelegraph = 0.45;
+        this.telegraph = 0.45;
         game.effects.push({ type: "ring", x: this.x, y: this.y, r: this.r + 8, t: 0.45, color: "#c8c8e8" });
         game.flash(`${this.name} prepares to counter!`, "#c8c8e8");
       }
@@ -934,9 +1048,8 @@ class Enemy {
       return;
     }
     // normal chase but slower when guarding
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    this.x += Math.cos(ang) * this.speed * 0.65 * dt;
-    this.y += Math.sin(ang) * this.speed * 0.65 * dt;
+    const dir = this.steer(dt, game, p, this.speed * 0.65);
+    this.dir = Math.atan2(dir.y, dir.x);
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0 && diff > this.blockArc/2) {
       this.cooldown = 0.9;
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -945,9 +1058,8 @@ class Enemy {
 
   /* Plague Crawler — leaves damaging trail, close attack, larger hazard */
   behavePlagueCrawler(dt, game, p) {
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    this.x += Math.cos(ang) * this.speed * dt;
-    this.y += Math.sin(ang) * this.speed * dt;
+    const dir = this.steer(dt, game, p, this.speed);
+    this.dir = Math.atan2(dir.y, dir.x);
     this.trailT = (this.trailT || 0) - dt;
     if (this.trailT <= 0) {
       this.trailT = this.trailCd || 0.6;
@@ -1012,13 +1124,13 @@ class Enemy {
     }
     const d = dist(this, p);
     if (d > this.r + p.r + 18) {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * dt;
-      this.y += Math.sin(ang) * this.speed * dt;
+      const dir = this.steer(dt, game, p, this.speed);
+      this.dir = Math.atan2(dir.y, dir.x);
     } else if (this.cooldown <= 0) {
       // telegraph large slam
       if (!this.slamTelegraph) {
         this.slamTelegraph = 0.7;
+        this.telegraph = 0.7;
         game.effects.push({ type: "ring", x: p.x, y: p.y, r: 52, t: 0.7, color: "#1a1a2e" });
         game.effects.push({ type: "ring", x: this.x, y: this.y, r: this.r + 12, t: 0.7, color: "#ff2a6a" });
         game.flash(`${this.name} winds up!`, "#ff2a6a");
@@ -1052,6 +1164,7 @@ class Enemy {
     this.chainT = (this.chainT || 0) - dt;
     if (this.chainT <= 0 && d < (this.chainRange || 180) && d > 70) {
       this.chainT = this.chainCd || 4.5;
+      this.telegraph = 0.7;
       const ang = Math.atan2(p.y - this.y, p.x - this.x);
       game.effects.push({ type: "ring", x: this.x, y: this.y, r: this.r + 8, t: 0.5, color: "#8b5a2b" });
       game.flash(`${this.name} throws chain!`, "#8b5a2b");
@@ -1078,9 +1191,8 @@ class Enemy {
         }
       }, 450);
     } else if (d > 90) {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * dt;
-      this.y += Math.sin(ang) * this.speed * dt;
+      const dir = this.steer(dt, game, p, this.speed);
+      this.dir = Math.atan2(dir.y, dir.x);
     }
   }
 
