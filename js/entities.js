@@ -202,7 +202,7 @@ class Enemy {
       case "mimic_knight": this.behaveMimicKnight(dt, game, p, moveSpeed); break;
       case "plague_crawler": this.behavePlagueCrawler(dt, game, p); break;
       case "rift_mage": this.behaveRiftMage(dt, game, p); break;
-      case "executioner": this.behaveExecutioner(dt, game, p); break;
+      case "executioner": this.behaveExecutioner(dt, game, p, moveSpeed); break;
       case "chain_beast": this.behaveChainBeast(dt, game, p, moveSpeed); break;
       case "bolt_eater":  this.behaveBoltEater(dt, game, p); break;
       /* replayability: mini-bosses + the gilded mimic */
@@ -1086,7 +1086,8 @@ class Enemy {
   }
 
   /* Executioner — slow, large telegraphed slam, high damage, enrage below 50% */
-  behaveExecutioner(dt, game, p) {
+  behaveExecutioner(dt, game, p, moveSpeed) {
+    moveSpeed = moveSpeed || this.speed;
     if (this.enraged2) {
       this.speed = 68;
       this.slamCd = 2.2;
