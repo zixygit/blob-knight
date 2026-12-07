@@ -271,6 +271,9 @@ test.describe("armory & merchant", () => {
     const res = await page.evaluate(() => {
       STATS.runs = 1; beginGame();
       G.level = 3; G.gold = 2000; G.atk = 10;
+      /* remove crit + combo variance: the potion must be the only variable,
+         otherwise a lucky crit on one side flips the comparison */
+      G.crit = -1; G.combo = 0;
       buyPowerPotion();
       const roll = () => playerDamage().d;
       const dmgBuffed = Math.max(...Array.from({ length: 25 }, roll));   // best of 25: the buff's ceiling dominates
