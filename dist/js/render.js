@@ -10,8 +10,21 @@ const ctx = (() => {
   return c.getContext("2d");
 })();
 
+function cameraView(game) {
+  const w = worldW(), h = worldH();
+  const cam = game.G.camera || { x: w / 2, y: h / 2 };
+  return {
+    w, h,
+    x: clamp(cam.x - CFG.W / 2, 0, Math.max(0, w - CFG.W)),
+    y: clamp(cam.y - CFG.H / 2, 0, Math.max(0, h - CFG.H)),
+  };
+}
+
 function draw(game) {
   const L = LEVELS[game.G.level] || LEVELS[1];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
   ctx.clearRect(0, 0, CFG.W, CFG.H);
 
   /* idea 82: animated title screen (menu phase) */
@@ -41,7 +54,7 @@ function draw(game) {
     ctx.fillText("BLOB KNIGHT", CFG.W / 2, 150);
     ctx.shadowBlur = 12; ctx.fillStyle = "#e8e3f5";
     ctx.font = "bold 22px monospace";
-    ctx.fillText("TEN DEPTHS • ONE BLOB", CFG.W / 2, 194);
+    ctx.fillText(`${MAX_LEVEL} DEPTHS • ONE BLOB`, CFG.W / 2, 194);
     ctx.shadowBlur = 0;
     ctx.fillStyle = "#9a90b8";
     ctx.font = "12px monospace";
@@ -56,56 +69,43 @@ function draw(game) {
     ctx.translate((Math.random() - 0.5) * 2 * s, (Math.random() - 0.5) * 2 * s);
   }
 
+  const view = cameraView(game);
+  const ww = view.w, wh = view.h;
+  ctx.save();
+  ctx.translate(-view.x, -view.y);
+
   /* idea 71: colorblind mode — shape-coded loot */
   const cb = SETTINGS.colorblind !== "off";
   if (cb) ctx.setLineDash([4, 3]);
 
-  /* floor */
+  /* floor + grid span the full scrolling arena */
   ctx.fillStyle = L.bg;
-  ctx.fillRect(-10, -10, CFG.W + 20, CFG.H + 20);
+  ctx.fillRect(0, 0, ww, wh);
   ctx.strokeStyle = "rgba(255,255,255,0.03)";
   ctx.lineWidth = 1;
-  for (let x = 0; x < CFG.W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CFG.H); ctx.stroke(); }
-  for (let y = 0; y < CFG.H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CFG.W, y); ctx.stroke(); }
+  for (let x = 0; x < ww; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, wh); ctx.stroke(); }
+  for (let y = 0; y < wh; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(ww, y); ctx.stroke(); }
 
-  /* idea 79: parallax — distant layer shifts with player */
-  const par = (game.player ? (CFG.W / 2 - game.player.x) * 0.06 : 0) % 400;
+  /* idea 79: distant landmarks fixed in the world */
   ctx.save();
   ctx.fillStyle = L.wall;
-  for (let i = 0; i < 5; i++) {
-    const x = (i * 240 - 80 - par * (1 + i * 0.4) + 800) % 800;
-    ctx.globalAlpha = 0.25 + i * 0.06;
+  for (let i = 0; i < 7; i++) {
+    const bx = (i * 263 + 130) % ww;
+    const by = 150 + ((i * 197) % Math.max(1, wh - 300));
+    ctx.globalAlpha = 0.08 + (i % 3) * 0.025;
     ctx.beginPath();
-    ctx.arc(x, CFG.H - 20 - (i % 3) * 60, 18 + (i % 3) * 14, 0, 7);
+    ctx.arc(bx, by, 56 + (i % 3) * 26, 0, 7);
     ctx.fill();
   }
   ctx.restore();
 
-  /* idea 78: ambient particles — floating embers (also on title screen) */
-  if (!game.embers || game.embers.length === 0) {
-    game.embers = [];
-    for (let i = 0; i < 26; i++) {
-      game.embers.push({
-        x: Math.random() * CFG.W, y: Math.random() * CFG.H,
-        v: 8 + Math.random() * 20, ph: Math.random() * 7, s: 1 + Math.random() * 2,
-      });
-    }
-  }
-  ctx.save();
-  for (const em of game.embers) {
-    em.y -= em.v * 0.016; em.ph += 0.03;
-    if (em.y < -6) { em.y = CFG.H + 6; em.x = Math.random() * CFG.W; }
-    const ox = Math.sin(em.ph) * 12;
-    ctx.globalAlpha = 0.25 + 0.2 * Math.sin(em.ph * 2);
-    ctx.fillStyle = "#ffb34d";
-    ctx.beginPath(); ctx.arc(em.x + ox, em.y, em.s, 0, 7); ctx.fill();
-  }
-  ctx.restore();
-
-  /* walls */
+  /* walls — the visible edge of the world */
   ctx.strokeStyle = L.wall;
   ctx.lineWidth = 8;
-  ctx.strokeRect(6, 6, CFG.W - 12, CFG.H - 12);
+  ctx.strokeRect(6, 6, ww - 12, wh - 12);
+  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(2, 2, ww - 4, wh - 4);
 
   /* idea 39: obstacle blocks / cover */
   ctx.fillStyle = L.wall;
@@ -166,9 +166,6 @@ function draw(game) {
     ctx.restore();
   }
 
-  /* idea 43: minimap */
-  drawMinimap(game);
-
   drawSecrets(game);
   drawTrialStone(game);
   drawHazardZones(game);
@@ -182,10 +179,17 @@ function draw(game) {
   drawEffects(game);
   drawChain(game);
 
-  /* DARK RUN modifier: the arena narrows to a lantern's reach */
-  if (G.mod && G.mod.dark && game.G.phase === "play") {
+  ctx.restore();
+  ctx.restore();
+
+  /* screen-space overlays never scroll with the camera */
+  drawEmbers(game);
+
+  /* DARK RUN modifier: the arena narrows to a lantern's reach around the player */
+  if (G.mod && G.mod.dark && game.G.phase === "play" && game.player) {
     const p = game.player;
-    const grad = ctx.createRadialGradient(p.x, p.y, 90, p.x, p.y, 230);
+    const spx = p.x - view.x, spy = p.y - view.y;
+    const grad = ctx.createRadialGradient(spx, spy, 90, spx, spy, 230);
     grad.addColorStop(0, "rgba(5,4,10,0)");
     grad.addColorStop(1, "rgba(5,4,10,0.94)");
     ctx.fillStyle = grad;
@@ -210,11 +214,34 @@ function draw(game) {
   ctx.save();
   ctx.globalAlpha = 0.05;
   ctx.fillStyle = L.wall;
-  ctx.fillRect(-10, -10, CFG.W + 20, CFG.H + 20);
+  ctx.fillRect(0, 0, CFG.W, CFG.H);
   ctx.restore();
 
-  ctx.restore();
+  /* idea 43: minimap with viewport rectangle */
+  drawMinimap(game, view);
   ctx.setLineDash([]);
+}
+
+function drawEmbers(game) {
+  if (!game.embers || game.embers.length === 0) {
+    game.embers = [];
+    for (let i = 0; i < 26; i++) {
+      game.embers.push({
+        x: Math.random() * CFG.W, y: Math.random() * CFG.H,
+        v: 8 + Math.random() * 20, ph: Math.random() * 7, s: 1 + Math.random() * 2,
+      });
+    }
+  }
+  ctx.save();
+  for (const em of game.embers) {
+    em.y -= em.v * 0.016; em.ph += 0.03;
+    if (em.y < -6) { em.y = CFG.H + 6; em.x = Math.random() * CFG.W; }
+    const ox = Math.sin(em.ph) * 12;
+    ctx.globalAlpha = 0.25 + 0.2 * Math.sin(em.ph * 2);
+    ctx.fillStyle = "#ffb34d";
+    ctx.beginPath(); ctx.arc(em.x + ox, em.y, em.s, 0, 7); ctx.fill();
+  }
+  ctx.restore();
 }
 
 /* chapter two: persistent floor hazards — acid pools, silk webs, forge heat */
@@ -707,17 +734,18 @@ function drawPlayer(game) {
   ctx.restore();
 }
 
-function drawMinimap(game) {
-  const w = 92, h = 69, pad = 10;
+function drawMinimap(game, view) {
+  const w = 104, h = 78, pad = 10;
   const sx = CFG.W - pad - w, sy = CFG.H - pad - h;   /* bottom-right, clear of the HUD */
+  const mw = worldW(), mh = worldH();
   ctx.save();
   ctx.globalAlpha = 0.55;
   ctx.fillStyle = "rgba(13,11,20,0.6)";
   ctx.fillRect(sx, sy, w, h);
   ctx.strokeStyle = "rgba(155,144,184,0.4)";
   ctx.strokeRect(sx, sy, w, h);
-  const px = v => sx + v / CFG.W * w;
-  const py = v => sy + v / CFG.H * h;
+  const px = v => sx + v / mw * w;
+  const py = v => sy + v / mh * h;
   for (const pt of minimapData(game)) {
     ctx.fillStyle = pt.c;
     ctx.fillRect(px(pt.x) - 1.5, py(pt.y) - 1.5, 3, 3);
@@ -726,6 +754,11 @@ function drawMinimap(game) {
   if (p) {
     ctx.fillStyle = "#6fc3ff";
     ctx.fillRect(px(p.x) - 2, py(p.y) - 2, 4, 4);
+  }
+  if (view) {
+    ctx.strokeStyle = "rgba(255,255,255,0.38)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px(view.x), py(view.y), Math.min(w, CFG.W / mw * w), Math.min(h, CFG.H / mh * h));
   }
   ctx.restore();
 }

@@ -11,14 +11,14 @@ global lexical scope — later files can call functions from earlier ones.
 
 | # | File | Lines | Role |
 |---|------|-------|------|
-| 1 | `js/config.js` | 756 | All data tables + `SETTINGS`. No logic. |
-| 2 | `js/sfx.js` | 100 | Procedural WebAudio synth (`SFX`). |
-| 3 | `js/world.js` | 94 | Seeded level generation: obstacles, hazards, traps, crates, shrine. |
-| 4 | `js/entities.js` | 2021 | `Player`, `Enemy` (+ all `behave*` AI), `Projectile`, `Wave`, `Pickup`. |
-| 5 | `js/weapons.js` | 502 | Weapon firing logic, projectile spawners, secondary hand. |
-| 6 | `js/render.js` | 809 | All canvas drawing (`draw()`, `drawEnemies()`, …). |
-| 7 | `js/game.js` | 2944 | Run orchestration: `game` scene object, `update()`, combat, shop, HUD, menus. |
-| 8 | `js/meta.js` | 203 | `G` defaults, save/load, stats, achievements, `boot()`. |
+| 1 | `js/config.js` | 793 | All data tables, `SETTINGS`, and world dimensions (`WORLD`, `worldW()`, `worldH()`). No logic. |
+| 2 | `js/sfx.js` | 128 | Procedural WebAudio synth (`SFX`). |
+| 3 | `js/world.js` | 109 | Seeded level generation: obstacles, hazards, traps, crates, shrine. |
+| 4 | `js/entities.js` | 2177 | `Player`, `Enemy` (+ all `behave*` AI), `Projectile`, `Wave`, `Pickup`. |
+| 5 | `js/weapons.js` | 534 | Weapon firing logic, projectile spawners, secondary hand. |
+| 6 | `js/render.js` | 890 | All canvas drawing (`draw()`, `drawEnemies()`, …), camera view, minimap. |
+| 7 | `js/game.js` | 3209 | Run orchestration: `game` scene object, `update()`, combat, shop, HUD, menus. |
+| 8 | `js/meta.js` | 213 | `G` defaults, save/load, stats, achievements, `boot()`. |
 | 9 | `js/steam.js` | 35 | Steamworks bridge stub, feature-flagged. |
 
 `vite.config.js` does **not** bundle these — it copies `js/*.js` verbatim into
@@ -109,12 +109,24 @@ the same layout. `wrand/wrandi/wpick` are the seeded helpers; **use those, not
 
 ## Render pipeline
 
-`draw(game)` (`js/render.js:13`) calls, in order:
+All live levels are large scrolling arenas (`1600×1200`, two screens per axis);
+the tutorial (`G.level === 0`) stays `800×600`. Gameplay bounds come from
+`worldW()` / `worldH()` in `js/config.js`, never from the viewport `CFG.W/H`.
+`G.camera` stores the view centre; `cameraTarget()` / `updateCamera()` clamp it
+to the arena and smooth it with `dt`; `snapCamera()` is called on level setup,
+tutorial entry, and reset. `cameraView()` converts the centre to the top-left
+world origin used by the renderer.
+
+`draw(game)` (`js/render.js:23`) resets the canvas transform, then saves and
+translates by `-view.x, -view.y` for world-space drawing. Off-screen HUD-like
+elements (embers, DARK RUN vignette, trial text, palette wash, minimap with
+viewport rectangle) are drawn after restoring to screen space.
 
 ```
-background (per-level gradient + parallax)  →  obstacles/hazards  →  secrets
-→  loot  →  door  →  waves  →  enemies  →  projectiles  →  player
-→  effects  →  chain  →  minimap  →  HUD overlay (DOM, not canvas)
+floor/grid + landmarks + walls  →  obstacles/hazards  →  crates/shrine  →  secrets
+→  trial stone  →  hazard zones  →  gravity wells  →  loot  →  door  →  waves  →  enemies
+→  projectiles  →  player  →  effects  →  chain
+→  (restore) embers & screen overlays  →  minimap  →  HUD overlay (DOM, not canvas)
 ```
 
 The HUD is **DOM**, not canvas (`index.html` + `css/style.css`). `renderHUD()`
@@ -140,7 +152,7 @@ corrupting existing saves. See BACKLOG `P0-04`.
 
 ## Tests
 
-Playwright, 39 specs in `tests/*.spec.cjs`, plain CommonJS. They **hardcode**
+Playwright, 46 specs in `tests/*.spec.cjs`, plain CommonJS. They **hardcode**
 `http://localhost:8123` and drive the game through globals:
 
 ```js

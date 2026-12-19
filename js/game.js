@@ -32,11 +32,10 @@ const G = {
   className: "KNIGHT",                        // idea 20
   meta: { essence: 0, lvls: { hp: 0, atk: 0, gold: 0, potion: 0, crit: 0 } }, // idea 19
   slowmoT: 0,                                 // idea 31: boss phase cinematics
-  camera: {                                     // idea 86: smooth follow with lookahead
-    x: 0, y: 0,                                 // target world position
-    vx: 0, vy: 0,                               // smoothed velocity
+  camera: {                                     // view centre in world space
+    x: WORLD.W / 2, y: WORLD.H / 2,
     t: 0.15,                                    // smoothing time constant
-    offsetX: 0, offsetY: 0                      // lookahead offset (velocity * t)
+    offsetX: 0, offsetY: 0
   },
   dmgTaken: 0,                                // idea 38: boss grade
   bossRush: false,                            // idea 36
@@ -52,6 +51,33 @@ const G = {
 };
 
 function canIncreaseMaxHp() { return !(G.difficulty === "extreme" && G.extremeMaxLocked); }
+
+/* big-map camera — view centre clamped to the arena, smoothed with real time */
+function cameraTarget(p) {
+  const hw = CFG.W / 2, hh = CFG.H / 2;
+  const w = worldW(), h = worldH();
+  return {
+    x: clamp(p.x + (p.mvx || 0) * 0.16, hw, Math.max(hw, w - hw)),
+    y: clamp(p.y + (p.mvy || 0) * 0.16, hh, Math.max(hh, h - hh)),
+  };
+}
+function snapCamera() {
+  const cam = G.camera;
+  const t = game.player ? cameraTarget(game.player) : { x: worldW() / 2, y: worldH() / 2 };
+  cam.x = t.x; cam.y = t.y;
+  cam.offsetX = 0; cam.offsetY = 0;
+}
+function updateCamera(dt) {
+  const p = game.player;
+  if (!p) return;
+  const cam = G.camera;
+  const t = cameraTarget(p);
+  const k = 1 - Math.exp(-Math.max(0, dt) / Math.max(0.01, cam.t || 0.15));
+  cam.x += (t.x - cam.x) * k;
+  cam.y += (t.y - cam.y) * k;
+  cam.offsetX = (p.mvx || 0) * 0.16;
+  cam.offsetY = (p.mvy || 0) * 0.16;
+}
 
 // God Run perk system — unlock order 3 → 4 → 1 → 2, only active in God Run
 const GODRUN_PERKS = {
@@ -157,8 +183,8 @@ function spawnMinionList(list) {
     for (let i = 0; i < (m.count || 1); i++) {
       let x, y;
       do {
-        x = rand(60, CFG.W - 60);
-        y = rand(60, CFG.H - 60);
+        x = rand(60, worldW() - 60);
+        y = rand(60, worldH() - 60);
       } while (dist({ x, y }, game.player) < 100);
       const def = Object.assign({}, base);
       /* idea 30: elite rolls — rare behavior-tinted champions with guaranteed loot.
@@ -271,7 +297,7 @@ function spawnMiniboss(mb) {
     hp: Math.round(mb.def.hp * (1 + Math.max(0, G.level - mb.minLv) * 0.08) * CHALLENGE.hp),
     isBoss: false,   // a mid-level threat, not a throne-holder — the level keeps flowing
   });
-  const e = new Enemy(def, rand(CFG.MARGIN + 60, CFG.W - CFG.MARGIN - 60), rand(CFG.MARGIN + 60, CFG.H - CFG.MARGIN - 60));
+  const e = new Enemy(def, rand(CFG.MARGIN + 60, worldW() - CFG.MARGIN - 60), rand(CFG.MARGIN + 60, worldH() - CFG.MARGIN - 60));
   e.miniBossId = mb.id;
   e.isMiniBoss = true;
   game.enemies.push(e);
@@ -288,9 +314,9 @@ function placeSecrets(n) {
   const chance = 0.32 * ((G.mod && G.mod.secretMult) || 1);
   if (n < 2 || rng() > chance) return;
   const side = rngInt(rng, 0, 3);
-  const along = () => rand(90, (side < 2 ? CFG.W : CFG.H) - 90);
-  const pos = side === 0 ? { x: along(), y: 20 } : side === 1 ? { x: along(), y: CFG.H - 20 }
-    : side === 2 ? { x: 20, y: along() } : { x: CFG.W - 20, y: along() };
+  const along = () => rand(90, (side < 2 ? worldW() : worldH()) - 90);
+  const pos = side === 0 ? { x: along(), y: 20 } : side === 1 ? { x: along(), y: worldH() - 20 }
+    : side === 2 ? { x: 20, y: along() } : { x: worldW() - 20, y: along() };
   game.secrets.push({ x: pos.x, y: pos.y, found: false, seed: rngInt(rng, 1, 1e6) });
 }
 function openSecret(s) {
@@ -303,8 +329,8 @@ function openSecret(s) {
   game.effects.push({ type: "ring", x: s.x, y: s.y, r: 60, t: 0.6, color: "#ffd166" });
   const rng = mulberry32(s.seed);
   const roll = rng();
-  const gx = clamp(s.x + (s.x < CFG.W / 2 ? 60 : -60), 60, CFG.W - 60);
-  const gy = clamp(s.y + (s.y < CFG.H / 2 ? 60 : -60), 60, CFG.H - 60);
+  const gx = clamp(s.x + (s.x < worldW() / 2 ? 60 : -60), 60, worldW() - 60);
+  const gy = clamp(s.y + (s.y < worldH() / 2 ? 60 : -60), 60, worldH() - 60);
   if (roll < 0.28) {
     flash("SECRET VAULT — gold spills out!", "#ffd166");
     for (let i = 0; i < rngInt(rng, 3, 5); i++) game.G.loot.push(new Pickup("gold", gx + rand(-30, 30), gy + rand(-24, 24), rand(35, 70)));
@@ -358,7 +384,7 @@ function placeTrialStone(n) {
   const rng = runRng(3, n);
   if (rng() > 0.55) return;
   const pool = TRIALS.filter(t => t.minLv <= n);
-  game.trialStone = { x: rand(120, CFG.W - 120), y: rand(120, CFG.H - 120), trial: rngPick(rng, pool), offered: false };
+  game.trialStone = { x: rand(120, worldW() - 120), y: rand(120, worldH() - 120), trial: rngPick(rng, pool), offered: false };
 }
 function offerTrial() {
   const stone = game.trialStone;
@@ -391,8 +417,10 @@ function startTrial(t) {
 }
 function trialFoe(def, near) {
   const p = game.player;
-  let x, y;
-  do { x = rand(80, CFG.W - 80); y = rand(80, CFG.H - 80); } while (dist({ x, y }, p) < 140);
+  /* spawn trial foes within the player's current screen, not across the whole arena */
+  const ang = Math.random() * Math.PI * 2, rr = rand(140, 280);
+  const x = clamp(p.x + Math.cos(ang) * rr, 80, worldW() - 80);
+  const y = clamp(p.y + Math.sin(ang) * rr, 80, worldH() - 80);
   const e = new Enemy(Object.assign({}, def, { hp: Math.max(1, Math.round(def.hp * CHALLENGE.hp)) }), x, y);
   e.summoned = true;      // trial foes never count toward the level's door
   e.trialFoe = true;
@@ -472,9 +500,12 @@ function setupLevel(n) {
   const L = LEVELS[n];
   STATS.deepest = Math.max(STATS.deepest || 1, n);   // replayability: unlock meter
   saveStats();
-  game.player = new Player(n === 3 ? CFG.W / 2 : CFG.MARGIN + 30, CFG.H / 2);
+  const ww = worldW(), wh = worldH();
+  game.player = new Player(n === 3 ? ww / 2 : CFG.MARGIN + 30, wh / 2);
   game.player.dropT = 0.9;          // idea 9: drop-in animation
-  game.player.dropY = -160;         // start above the arena
+  game.player.dropY = game.player.y - 260;   // just above the opening viewport
+  game.player.dropLandY = game.player.y;
+  snapCamera();
   game.enemies = [];
   game.projectiles = [];
   game.waves = [];
@@ -485,7 +516,7 @@ game.arcs = [];
   game.burnZones = [];
   game.gravityWells = [];
   game.G.loot = [];
-  game.G.door = { x: CFG.W - 36, y: CFG.H / 2, r: 14, open: false };
+  game.G.door = { x: worldW() - 36, y: worldH() / 2, r: 14, open: false };
 game.G.bossSpawned = false;
   game.G.minionsLeft = 0;
   game.G.aoeZones = [];
@@ -512,7 +543,7 @@ game.G.bossSpawned = false;
           // NPC size: 55% of boss, preserve original for combat transition
           const npcR = Math.max(10, Math.round(bossDef.r * 0.55));
           const npcDef = Object.assign({}, bossDef, { name: bossDef.name + " (Ally)", isBoss: false, hp: 1, maxHp: 1, speed: 55, r: npcR, color: bossDef.color });
-          const npc = new Enemy(npcDef, world.shrine ? world.shrine.x + rand(-60,60) : rand(120, CFG.W-120), world.shrine ? world.shrine.y + rand(-40,40) : rand(120, CFG.H-120));
+          const npc = new Enemy(npcDef, world.shrine ? world.shrine.x + rand(-60,60) : rand(120, worldW()-120), world.shrine ? world.shrine.y + rand(-40,40) : rand(120, worldH()-120));
           npc.isNPC = true;
           npc.npcName = bossDef.name;
           npc.originalBoss = Object.assign({}, bossDef);
@@ -532,7 +563,7 @@ game.G.bossSpawned = false;
   /* idea 48: combat path bonus — drop loot on entry */
   if (G.branchBonus === "combat" && n >= 3) {
     for (let i = 0; i < 3; i++) {
-      game.G.loot.push(new Pickup(wpick(["gold", "herb", "stone", "charm", "rune"]), CFG.W / 2 + rand(-80, 80), CFG.H / 2 + rand(-60, 60)));
+      game.G.loot.push(new Pickup(wpick(["gold", "herb", "stone", "charm", "rune"]), worldW() / 2 + rand(-80, 80), worldH() / 2 + rand(-60, 60)));
     }
     G.branchBonus = null;
     flash("COMBAT PATH: +LOOT", "#ffd166");
@@ -604,7 +635,7 @@ function enrichBossNG(b) {
 
 function spawnBoss() {
   const b = enrichBossNG(LEVELS[G.level].boss);
-  const boss = new Enemy(b, CFG.W - 120, CFG.H / 2);
+  const boss = new Enemy(b, worldW() - 120, worldH() / 2);
   boss.maxHp = Math.max(1, Math.round(boss.maxHp * CHALLENGE.bossHp));   // the challenge dial
   boss.hp = boss.maxHp;
   boss.setBossState("intro", 1.2);   // the arrival beat: banner time, no offense yet
@@ -624,8 +655,8 @@ function spawnBoss() {
   SFX.boss();
   /* idea 37: double-boss secret level */
   if (G.doubleBoss) {
-    const second = new Enemy(b, CFG.MARGIN + 90, CFG.H / 2);
-    second.x = CFG.W - 220; second.y = CFG.H - 90;
+    const second = new Enemy(b, CFG.MARGIN + 90, worldH() / 2);
+    second.x = worldW() - 220; second.y = worldH() - 90;
     second.maxHp = boss.maxHp;   // same challenge-scaled pool
     second.hp = second.maxHp;
     second.setBossState("intro", 1.6);   // the twin commits a beat later
@@ -756,8 +787,8 @@ function hurtEnemy(e, dmg, kx, ky, opts = {}) {
   if (e.eliteMod === "FLEETING" && !e.isBoss && Math.random() < 0.3) {
     const a = Math.random() * Math.PI * 2;
     game.effects.push({ type: "boom", x: e.x, y: e.y, t: 0.3 });
-    e.x = clamp(e.x + Math.cos(a) * 90, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    e.y = clamp(e.y + Math.sin(a) * 90, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    e.x = clamp(e.x + Math.cos(a) * 90, CFG.MARGIN, worldW() - CFG.MARGIN);
+    e.y = clamp(e.y + Math.sin(a) * 90, CFG.MARGIN, worldH() - CFG.MARGIN);
     e.knock = 0;
     game.effects.push({ type: "boom", x: e.x, y: e.y, t: 0.3 });
   }
@@ -819,8 +850,8 @@ function damagePlayer(d, sx, sy, fx) {
   game.shake = Math.max(game.shake, 0.18);
   game.effects.push({ type: "hurt", x: game.player.x, y: game.player.y, t: 0.3 });
   const ang = Math.atan2(game.player.y - sy, game.player.x - sx);
-  game.player.x = clamp(game.player.x + Math.cos(ang) * 6, CFG.MARGIN, CFG.W - CFG.MARGIN);
-  game.player.y = clamp(game.player.y + Math.sin(ang) * 6, CFG.MARGIN, CFG.H - CFG.MARGIN);
+  game.player.x = clamp(game.player.x + Math.cos(ang) * 6, CFG.MARGIN, worldW() - CFG.MARGIN);
+  game.player.y = clamp(game.player.y + Math.sin(ang) * 6, CFG.MARGIN, worldH() - CFG.MARGIN);
   /* idea 16: thorns reflect */
   if (G.thorns > 0) {
     const src = game.enemies.find(e => dist(e, game.player) < 60);
@@ -1137,8 +1168,8 @@ function chainSlam(cx, cy) {
       const dmg = Math.round(baseDmg * (e === game._chainPulled ? 1.25 : 1));
       hurtEnemy(e, dmg, Math.cos(ang) * 16, Math.sin(ang) * 16, { knock: CHAIN_ABILITY.pushKnock, color: "#c8c8e8", hitStop: 0.06 });
       const push = 42;
-      e.x = clamp(e.x + Math.cos(ang) * push, CFG.MARGIN, CFG.W - CFG.MARGIN);
-      e.y = clamp(e.y + Math.sin(ang) * push, CFG.MARGIN, CFG.H - CFG.MARGIN);
+      e.x = clamp(e.x + Math.cos(ang) * push, CFG.MARGIN, worldW() - CFG.MARGIN);
+      e.y = clamp(e.y + Math.sin(ang) * push, CFG.MARGIN, worldH() - CFG.MARGIN);
       hit++;
     }
   }
@@ -1165,8 +1196,8 @@ function updateChainPull(dt) {
   tgt.hurtT = Math.max(tgt.hurtT || 0, 0.08);
   const d = dist(tgt, p);
   if (d < CHAIN_ABILITY.pullGap) {
-    tgt.x = clamp(p.x + Math.cos(p.dir) * 22, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    tgt.y = clamp(p.y + Math.sin(p.dir) * 22, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    tgt.x = clamp(p.x + Math.cos(p.dir) * 22, CFG.MARGIN, worldW() - CFG.MARGIN);
+    tgt.y = clamp(p.y + Math.sin(p.dir) * 22, CFG.MARGIN, worldH() - CFG.MARGIN);
     game._chainPulled = tgt;
     chainSlam(p.x, p.y);
     return;
@@ -1176,8 +1207,8 @@ function updateChainPull(dt) {
   const total = game.chain.total || CHAIN_ABILITY.pullTime;
   const remain = Math.max(0.05, game.chain.t);
   const pullSpeed = Math.max(CHAIN_ABILITY.speed * 0.85, (need / remain) * 1.05);
-  tgt.x = clamp(tgt.x + Math.cos(ang) * pullSpeed * dt, CFG.MARGIN, CFG.W - CFG.MARGIN);
-  tgt.y = clamp(tgt.y + Math.sin(ang) * pullSpeed * dt, CFG.MARGIN, CFG.H - CFG.MARGIN);
+  tgt.x = clamp(tgt.x + Math.cos(ang) * pullSpeed * dt, CFG.MARGIN, worldW() - CFG.MARGIN);
+  tgt.y = clamp(tgt.y + Math.sin(ang) * pullSpeed * dt, CFG.MARGIN, worldH() - CFG.MARGIN);
   game.chain.t -= dt;
   game.chainFx = { x0: p.x, y0: p.y, x1: tgt.x, y1: tgt.y, t: 0.12, color: "#c8c8e8" };
   game.effects.push({ type: "spark", x: tgt.x, y: tgt.y, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, t: 0.2, color: "#c8c8e8" });
@@ -1227,8 +1258,8 @@ function bossVolley(boss, cfg) {
     game.burnZones = game.burnZones || [];
     for (let i = 0; i < 2; i++) {
       game.burnZones.push({
-        x: clamp(p.x + rand(-90, 90), CFG.MARGIN, CFG.W - CFG.MARGIN),
-        y: clamp(p.y + rand(-90, 90), CFG.MARGIN, CFG.H - CFG.MARGIN),
+        x: clamp(p.x + rand(-90, 90), CFG.MARGIN, worldW() - CFG.MARGIN),
+        y: clamp(p.y + rand(-90, 90), CFG.MARGIN, worldH() - CFG.MARGIN),
         t: 2.2, r: 46,
       });
       game.effects.push({ type: "ring", x: game.burnZones[game.burnZones.length - 1].x, y: game.burnZones[game.burnZones.length - 1].y, r: 46, t: 0.5, color: "#ff8b3d" });
@@ -1254,8 +1285,8 @@ function bossSummon(boss, cfg) {
   for (let i = 0; i < cfg.count; i++) {
     const ang = (i / cfg.count) * Math.PI * 2 + Math.random();
     const m = new Enemy(base,
-      clamp(boss.x + Math.cos(ang) * 50, CFG.MARGIN, CFG.W - CFG.MARGIN),
-      clamp(boss.y + Math.sin(ang) * 50, CFG.MARGIN, CFG.H - CFG.MARGIN));
+      clamp(boss.x + Math.cos(ang) * 50, CFG.MARGIN, worldW() - CFG.MARGIN),
+      clamp(boss.y + Math.sin(ang) * 50, CFG.MARGIN, worldH() - CFG.MARGIN));
     m.summoned = true;
     game.enemies.push(m);
     game.effects.push({ type: "boom", x: m.x, y: m.y, t: 0.3 });
@@ -1295,7 +1326,7 @@ function cycleWeapon() {
 /* gravity orb payload → pull zone (shared by projectile impact + expiry) */
 function spawnGravityWell(x, y, cfg) {
   game.gravityWells = game.gravityWells || [];
-  game.gravityWells.push({ x: clamp(x, CFG.MARGIN, CFG.W - CFG.MARGIN), y: clamp(y, CFG.MARGIN, CFG.H - CFG.MARGIN), r: cfg.r, t: cfg.t, max: cfg.t, dps: cfg.dps });
+  game.gravityWells.push({ x: clamp(x, CFG.MARGIN, worldW() - CFG.MARGIN), y: clamp(y, CFG.MARGIN, worldH() - CFG.MARGIN), r: cfg.r, t: cfg.t, max: cfg.t, dps: cfg.dps });
   if (game.gravityWells.length > 6) game.gravityWells.shift();
   game.effects.push({ type: "boom", x, y, t: 0.3 });
   SFX.teleport();
@@ -1361,19 +1392,8 @@ function update(dt) {
       p.dashBufferT = 0;
       tryDash();
     }
-    /* idea 86: smooth camera follow with lookahead */
-    const cam = G.camera;
-    const targetX = p.x - cam.offsetX;
-    const targetY = p.y - cam.offsetY;
-    /* velocity is player movement this frame */
-    cam.vx = (p.x - (cam.vx * 0.9)) * 0.1 + cam.vx * 0.9; /* simple exponential */
-    cam.vy = (p.y - (cam.vy * 0.9)) * 0.1 + cam.vy * 0.9;
-    /* lookahead: offset by a fraction of player velocity */
-    cam.offsetX = (p.vx || 0) * 0.4;
-    cam.offsetY = (p.vy || 0) * 0.4;
-    /* exponential smoothing toward target */
-    cam.x += (targetX - cam.x) / cam.t;
-    cam.y += (targetY - cam.y) / cam.t;
+    /* big-map camera: follow only while the arena is live */
+    if (G.phase === "play") updateCamera(dt);
   }
   G.slowT = Math.max(0, G.slowT - dt);
   G.chainCd = Math.max(0, (G.chainCd || 0) - dt);
@@ -1473,7 +1493,8 @@ function update(dt) {
   /* idea 9: drop-in animation — fall from above, land with dust */
   if (p.dropT > 0) {
     p.dropT -= dt;
-    p.y = clamp(p.dropY + (CFG.H / 2 - p.dropY) * (1 - p.dropT / 0.9), CFG.MARGIN, CFG.H - CFG.MARGIN);
+    const landY = p.dropLandY !== undefined ? p.dropLandY : worldH() / 2;
+    p.y = clamp(p.dropY + (landY - p.dropY) * (1 - p.dropT / 0.9), CFG.MARGIN, worldH() - CFG.MARGIN);
     if (p.dropT <= 0) {
       for (let i = 0; i < 8; i++) {
         game.effects.push({ type: "spark", x: p.x, y: p.y + p.r, vx: (Math.random() - 0.5) * 160, vy: -rand(20, 90), t: 0.35, color: "#c9b458" });
@@ -1522,8 +1543,8 @@ function update(dt) {
   {
     const nx = p.x + p.mvx * combatDt;
     const ny = p.y + p.mvy * combatDt;
-    const cx = clamp(nx, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    const cy = clamp(ny, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    const cx = clamp(nx, CFG.MARGIN, worldW() - CFG.MARGIN);
+    const cy = clamp(ny, CFG.MARGIN, worldH() - CFG.MARGIN);
     if (cx !== nx) p.mvx = 0;
     if (cy !== ny) p.mvy = 0;
     p.x = cx; p.y = cy;
@@ -1964,16 +1985,17 @@ function runTutorial() {
   setTouchUI(true);
   G.phase = "play";
   G.level = 0;
-  game.player = new Player(CFG.MARGIN + 60, CFG.H / 2);
+  game.player = new Player(CFG.MARGIN + 60, worldH() / 2);
   game.player.dropT = 0;
+  snapCamera();
   game.enemies = [];
   game.projectiles = []; game.waves = []; game.effects = []; game.arcs = [];
   game.G.loot = [];
   game.G.bossSpawned = true;   // no boss spawn for dummies
   game.G.minionsLeft = 2;
   const dummy = Object.assign({}, ENEMY_TYPES.brute, { name: "TRAINING DUMMY", hp: 14, maxHp: 14, speed: 0, dmg: [1, 1] });
-  const d1 = new Enemy(Object.assign({}, dummy), CFG.W / 2 - 40, CFG.H / 2);
-  const d2 = new Enemy(Object.assign({}, dummy), CFG.W / 2 + 50, CFG.H / 2 + 20);
+  const d1 = new Enemy(Object.assign({}, dummy), worldW() / 2 - 40, worldH() / 2);
+  const d2 = new Enemy(Object.assign({}, dummy), worldW() / 2 + 50, worldH() / 2 + 20);
   game.enemies.push(d1, d2);
   game.tutStep = 0;
   updateTutHint();
@@ -2657,6 +2679,7 @@ function resetGame() {
   rerolled = false;
   shopStock = null; stockSalt = 0;
   G.aoeZones = []; G.dmgTaken = 0; G.slowmoT = 0; G.branchChosen = false;
+  snapCamera();
   function statsRuns() { try { return STATS.runs || 0; } catch (e) { return 0; } }
   const firstRun = statsRuns() === 0;
   const buttons = [

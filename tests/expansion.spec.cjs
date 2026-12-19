@@ -69,12 +69,12 @@ test.describe("chapter two expansion", () => {
         for (let i = 0; i < 480; i++) {
           e.update(1 / 60, game);
           for (const pr of [...game.projectiles]) pr.update(1 / 60, game);
-          game.projectiles = game.projectiles.filter(p => p.ttl > 0 && p.x > -50 && p.x < CFG.W + 50 && p.y > -50 && p.y < CFG.H + 50);
+          game.projectiles = game.projectiles.filter(p => p.ttl > 0 && p.x > -50 && p.x < worldW() + 50 && p.y > -50 && p.y < worldH() + 50);
           game.effects.length = 0;
           steps++;
           if (e.dead) break;
         }
-        out[kind] = { alive: !e.dead, steps, inBounds: e.x >= 0 && e.x <= CFG.W && e.y >= 0 && e.y <= CFG.H };
+        out[kind] = { alive: !e.dead, steps, inBounds: e.x >= 0 && e.x <= worldW() && e.y >= 0 && e.y <= worldH() };
         if (!e.dead) hurtEnemy(e, 99999, 1, 0);
       }
       return out;

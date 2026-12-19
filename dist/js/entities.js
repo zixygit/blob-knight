@@ -16,6 +16,11 @@ class Player {
     this.dashCd = 0;     // dash recharge
     this.dashAng = 0;
     this.vx = 0; this.vy = 0;   // chapter two: velocity sample for predictive foes
+    this.mvx = 0; this.mvy = 0; // smoothed movement velocity — see the feel pass in update()
+    this.dustT = 0;             // footstep dust throttle
+    this.bufferT = 0;           // queued primary attack (input buffering)
+    this.bufferHeavy = false;   // the queued attack was a charged slam
+    this.dashBufferT = 0;       // queued dash
   }
 }
 
@@ -63,6 +68,7 @@ class Enemy {
     this.fearT = 0;       // idea 29: low-HP flee
     // idea 30: elite modifiers
     this.eliteMod = def.eliteMod || null;
+    this.flankSide = Math.random() < 0.5 ? -1 : 1;
   }
 
   update(dt, game) {
@@ -162,14 +168,16 @@ class Enemy {
     /* chapter two: banner-buffed allies move faster for this frame */
     const baseSpeed = this.speed;
     if (this.buffedT > 0) this.speed = Math.round(baseSpeed * 1.3);
+    /* set default speed for steer() */
+    const moveSpeed = this.speed;
     switch (this.kind) {
-      case "chaser":   this.behaveChaser(dt, game, p); break;
-      case "brute":    this.behaveChaser(dt, game, p); break;
-      case "elite":    this.behaveChaser(dt, game, p); break;
+      case "chaser":   this.behaveChaser(dt, game, p, moveSpeed); break;
+      case "brute":    this.behaveChaser(dt, game, p, moveSpeed); break;
+      case "elite":    this.behaveChaser(dt, game, p, moveSpeed); break;
       case "shooter":  this.behaveShooter(dt, game, p); break;
-      case "freezer":  this.behaveShooter(dt, game, p); break;   // same kiting AI, chilling shots
+      case "freezer":  this.behaveShooter(dt, game, p); break;
       case "bomber":   this.behaveBomber(dt, game, p); break;
-      case "charger":  this.behaveCharger(dt, game, p); break;
+      case "charger":  this.behaveCharger(dt, game, p, moveSpeed); break;
       case "phantom":  this.behavePhantom(dt, game, p); break;
       case "summoner": this.behaveSummoner(dt, game, p); break;
       case "splitter": this.behaveSplitter(dt, game, p); break;
@@ -182,20 +190,20 @@ class Enemy {
       /* chapter two: the sundered depths */
       case "acid":      this.behaveAcid(dt, game, p); break;
       case "drone":     this.behaveDrone(dt, game, p); break;
-      case "assassin":  this.behaveAssassin(dt, game, p); break;
+      case "assassin":  this.behaveAssassin(dt, game, p, moveSpeed); break;
       case "gazer":     this.behaveGazer(dt, game, p); break;
-      case "berserker": this.behaveBerserker(dt, game, p); break;
-      case "hunter":    this.behaveHunter(dt, game, p); break;
+      case "berserker": this.behaveBerserker(dt, game, p, moveSpeed); break;
+      case "hunter":    this.behaveHunter(dt, game, p, moveSpeed); break;
       case "commander": this.behaveCommander(dt, game, p); break;
       case "tentacle":  this.behaveTentacle(dt, game, p); break;
       case "trapper":   this.behaveTrapper(dt, game, p); break;
-      case "blink_assassin": this.behaveBlinkAssassin(dt, game, p); break;
+      case "blink_assassin": this.behaveBlinkAssassin(dt, game, p, moveSpeed); break;
       case "siege_drone": this.behaveSiegeDrone(dt, game, p); break;
-      case "mimic_knight": this.behaveMimicKnight(dt, game, p); break;
+      case "mimic_knight": this.behaveMimicKnight(dt, game, p, moveSpeed); break;
       case "plague_crawler": this.behavePlagueCrawler(dt, game, p); break;
       case "rift_mage": this.behaveRiftMage(dt, game, p); break;
-      case "executioner": this.behaveExecutioner(dt, game, p); break;
-      case "chain_beast": this.behaveChainBeast(dt, game, p); break;
+      case "executioner": this.behaveExecutioner(dt, game, p, moveSpeed); break;
+      case "chain_beast": this.behaveChainBeast(dt, game, p, moveSpeed); break;
       case "bolt_eater":  this.behaveBoltEater(dt, game, p); break;
       /* replayability: mini-bosses + the gilded mimic */
       case "mb_warden":     this.behaveMBWarden(dt, game, p); break;
@@ -209,15 +217,93 @@ class Enemy {
   }
 
   clamp() {
-    this.x = clamp(this.x, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    this.y = clamp(this.y, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    this.x = clamp(this.x, CFG.MARGIN, worldW() - CFG.MARGIN);
+    this.y = clamp(this.y, CFG.MARGIN, worldH() - CFG.MARGIN);
+  }
+
+  /* ---------- steering ---------- */
+  /* steer toward a target, sliding around obstacle rects if blocked.
+     opts = { speed, targetX, targetY, flank (0..1) }
+     returns { dx, dy } the actual movement this frame */
+  steer(dt, opts = {}) {
+    const speed = opts.speed || this.speed;
+    const tx = opts.targetX !== undefined ? opts.targetX : opts.p.x;
+    const ty = opts.targetY !== undefined ? opts.targetY : opts.p.y;
+    const flank = opts.flank !== undefined ? opts.flank : 0;
+
+    /* desired direction toward target */
+    const dx = tx - this.x;
+    const dy = ty - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    let ax = dx / d;
+    let ay = dy / d;
+
+    /* if flank is enabled and we're far enough from the player, offset toward a shoulder */
+    if (flank && d > 70) {
+      const perpX = -ay; const perpY = ax;   // 90° CCW
+      const norm = Math.hypot(perpX, perpY) || 1;
+      ax += (perpX / norm) * (flankSide * 46) * flank;
+      ay += (perpY / norm) * (flankSide * 46) * flank;
+    }
+
+    /* check for obstacle blocking within ~90 px ahead */
+    const ox = this.x + ax * 90;
+    const oy = this.y + ay * 90;
+    let blocked = false;
+    for (const o of game.obstacles || []) {
+      /* circle vs rect: closest point on rect to circle centre */
+      const nx = Math.max(o.x, Math.min(this.x, o.x + o.w));
+      const ny = Math.max(o.y, Math.min(this.y, o.y + o.h));
+      if (Math.hypot(this.x - nx, this.y - ny) < this.r + 50) {
+        /* the straight segment intersects the rect — slide around it */
+        /* find tangential direction: push along the closest edge */
+        const cx = Math.max(o.x, Math.min(this.x, o.x + o.w));
+        const cy = Math.max(o.y, Math.min(this.y, o.y + o.h));
+        const tx2 = this.x - cx, ty2 = this.y - cy;
+        const len = Math.hypot(tx2, ty2) || 1;
+        const txN = tx2 / len, tyN = ty2 / len;
+        /* push away from the closest corner */
+        const corners = [
+          { x: o.x, y: o.y }, { x: o.x + o.w, y: o.y },
+          { x: o.x, y: o.y + o.h }, { x: o.x + o.w, y: o.y + o.h }
+        ];
+        let best = 0, bestD = 1/0;
+        for (let i = 0; i < 4; i++) {
+          const dxc = this.x - corners[i].x, dyc = this.y - corners[i].y;
+          const cd = dx*dxc + dy*dyc;
+          if (cd < bestD) { bestD = cd; best = i; }
+        }
+        /* choose tangential direction away from that corner */
+        const side = best;
+        const tanX = -((side === 1 || side === 0) ? 1 : -1) * (side % 2 === 0 ? tyN : txN);
+        const tanY = -((side === 3 || side === 2) ? 1 : -1) * (side % 2 === 0 ? txN : tyN);
+        /* combine forward with tangential */
+        const fwdMag = Math.hypot(ax, ay);
+        ax = (ax * 0.7 + tanX * 0.3) * fwdMag;
+        ay = (ay * 0.7 + tanY * 0.3) * fwdMag;
+        blocked = true;
+        break;
+      }
+    }
+
+    /* apply movement */
+    const moveX = ax * speed * dt;
+    const moveY = ay * speed * dt;
+    this.x += moveX;
+    this.y += moveY;
+    this.clamp();
+
+    /* return the actual direction (for setting this.dir if desired) */
+    return { dx: ax, dy: ay, blocked };
   }
 
   /* melee: chase + contact damage */
-  behaveChaser(dt, game, p) {
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    this.x += Math.cos(ang) * this.speed * dt;
-    this.y += Math.sin(ang) * this.speed * dt;
+  behaveChaser(dt, game, p, moveSpeed) {
+    const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+    const { dx, dy, blocked } = this.steer(dt, opts);
+    if (!blocked) {
+      this.dir = Math.atan2(dy, dx);
+    }
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
       this.cooldown = 0.9;
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -321,8 +407,8 @@ class Enemy {
       const ang = Math.random() * Math.PI * 2;
       const d = rand(90, 150);
       game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
-      this.x = clamp(p.x + Math.cos(ang) * d, CFG.MARGIN, CFG.W - CFG.MARGIN);
-      this.y = clamp(p.y + Math.sin(ang) * d, CFG.MARGIN, CFG.H - CFG.MARGIN);
+      this.x = clamp(p.x + Math.cos(ang) * d, CFG.MARGIN, worldW() - CFG.MARGIN);
+      this.y = clamp(p.y + Math.sin(ang) * d, CFG.MARGIN, worldH() - CFG.MARGIN);
       game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
       game.SFX && game.SFX.teleport();
       return;
@@ -349,8 +435,8 @@ class Enemy {
         const def = Object.assign({}, ENEMY_TYPES.imp, { name: "IMP" });
         const ang = Math.random() * Math.PI * 2;
         const imp = new Enemy(def,
-          clamp(this.x + Math.cos(ang) * 34, CFG.MARGIN, CFG.W - CFG.MARGIN),
-          clamp(this.y + Math.sin(ang) * 34, CFG.MARGIN, CFG.H - CFG.MARGIN));
+          clamp(this.x + Math.cos(ang) * 34, CFG.MARGIN, worldW() - CFG.MARGIN),
+          clamp(this.y + Math.sin(ang) * 34, CFG.MARGIN, worldH() - CFG.MARGIN));
         imp.summoned = true;
         imp.master = this;
         game.enemies.push(imp);
@@ -418,8 +504,8 @@ class Enemy {
       this.burrowT -= dt;
       if (this.burrowT <= 0) {
         this.burrowing = false;
-        this.x = clamp(p.x + rand(-20, 20), CFG.MARGIN, CFG.W - CFG.MARGIN);
-        this.y = clamp(p.y + rand(-20, 20), CFG.MARGIN, CFG.H - CFG.MARGIN);
+        this.x = clamp(p.x + rand(-20, 20), CFG.MARGIN, worldW() - CFG.MARGIN);
+        this.y = clamp(p.y + rand(-20, 20), CFG.MARGIN, worldH() - CFG.MARGIN);
         game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
         game.flash(`${this.name} bursts from the ground!`, "#9a7a5a");
       }
@@ -557,9 +643,11 @@ class Enemy {
   }
 
   /* assassin: circles → vanishes → reappears behind you (telegraphed) → 3-slash combo → retreats */
-  behaveAssassin(dt, game, p) {
+  behaveAssassin(dt, game, p, moveSpeed) {
     if (!this.aState) { this.aState = "stalk"; this.atkT = rand(1.5, this.teleCd || 5); }
     if (this.aState === "stalk") {
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
       const d = Math.max(1, dist(this, p));
       const toP = Math.atan2(p.y - this.y, p.x - this.x);
       const tangent = toP + Math.PI / 2;
@@ -567,8 +655,8 @@ class Enemy {
       if (d < 200) { mx -= Math.cos(toP); my -= Math.sin(toP); }
       else if (d > 240) { mx += Math.cos(toP); my += Math.sin(toP); }
       const len = Math.hypot(mx, my) || 1;
-      this.x += mx / len * this.speed * dt;
-      this.y += my / len * this.speed * dt;
+      this.x += mx / len * dx * this.speed * dt;
+      this.y += my / len * dy * this.speed * dt;
       this.atkT -= dt;
       if (this.atkT <= 0) {
         this.aState = "vanish"; this.vT = 0.7; this.phased = true;
@@ -581,8 +669,8 @@ class Enemy {
       this.vT -= dt;
       if (this.vT <= 0) {
         const behind = p.dir + Math.PI;
-        this.x = clamp(p.x + Math.cos(behind) * 52, CFG.MARGIN, CFG.W - CFG.MARGIN);
-        this.y = clamp(p.y + Math.sin(behind) * 52, CFG.MARGIN, CFG.H - CFG.MARGIN);
+        this.x = clamp(p.x + Math.cos(behind) * 52, CFG.MARGIN, worldW() - CFG.MARGIN);
+        this.y = clamp(p.y + Math.sin(behind) * 52, CFG.MARGIN, worldH() - CFG.MARGIN);
         this.phased = false;
         this.aState = "mark"; this.mT = 0.55;
         game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
@@ -595,8 +683,8 @@ class Enemy {
           if (o === this || o.dead || o.isNPC || o.isBoss) continue;
           if ((o.kind === "shooter" || o.kind === "drone" || o.kind === "sniper" || o.kind === "siege_drone") && dist(o, this) < 320) {
             const lead = 0.35;   // fire where the dodge is going, not where it started
-            const tx = clamp(p.x + (p.vx || 0) * lead, CFG.MARGIN, CFG.W - CFG.MARGIN);
-            const ty = clamp(p.y + (p.vy || 0) * lead, CFG.MARGIN, CFG.H - CFG.MARGIN);
+            const tx = clamp(p.x + (p.vx || 0) * lead, CFG.MARGIN, worldW() - CFG.MARGIN);
+            const ty = clamp(p.y + (p.vy || 0) * lead, CFG.MARGIN, worldH() - CFG.MARGIN);
             const base = Math.atan2(ty - o.y, tx - o.x);
             for (let i = -1; i <= 1; i++) {
               game.projectiles.push(new Projectile("enemy", o.x, o.y,
@@ -671,16 +759,14 @@ class Enemy {
   }
 
   /* berserker: rages harder at 66% and 33% HP — the roar pause is the opening */
-  behaveBerserker(dt, game, p) {
+  behaveBerserker(dt, game, p, moveSpeed) {
     if (this.rageStage === undefined) this.rageStage = 0;
     if (this.roarT > 0) { this.roarT -= dt; return; }
     const frac = this.hp / this.maxHp;
     if (this.rageStage < 1 && frac < 0.66) this.enterRage(game, 1);
     else if (this.rageStage < 2 && frac < 0.33) this.enterRage(game, 2);
-    const ang = Math.atan2(p.y - this.y, p.x - this.x);
-    const sp = this.speed * (1 + this.rageStage * 0.4);
-    this.x += Math.cos(ang) * sp * dt;
-    this.y += Math.sin(ang) * sp * dt;
+    const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+    const { dx, dy } = this.steer(dt, opts);
     if (dist(this, p) < this.r + p.r && this.cooldown <= 0) {
       this.cooldown = [0.9, 0.6, 0.4][this.rageStage];
       game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
@@ -696,11 +782,12 @@ class Enemy {
   }
 
   /* hunter: strikes where you're GOING — the orange ring marks the predicted spot */
-  behaveHunter(dt, game, p) {
+  behaveHunter(dt, game, p, moveSpeed) {
     if (this.hDashT > 0) {
-      this.hDashT -= dt;
-      this.x += Math.cos(this.hDashAng) * 520 * dt;
-      this.y += Math.sin(this.hDashAng) * 520 * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * 520 * dt;
+      this.y += dy * 520 * dt;
       if (dist(this, p) < this.r + p.r) {
         game.damagePlayer(rand(this.dmg[0], this.dmg[1]), this.x, this.y);
         this.hDashT = 0;
@@ -729,8 +816,8 @@ class Enemy {
     if (this.huntT <= 0 && d < 340) {
       this.huntT = this.huntCd || 3.6;
       this.hDir = -(this.hDir || 1);
-      this.markX = clamp(p.x + (p.vx || 0) * 0.55, CFG.MARGIN, CFG.W - CFG.MARGIN);
-      this.markY = clamp(p.y + (p.vy || 0) * 0.55, CFG.MARGIN, CFG.H - CFG.MARGIN);
+      this.markX = clamp(p.x + (p.vx || 0) * 0.55, CFG.MARGIN, worldW() - CFG.MARGIN);
+      this.markY = clamp(p.y + (p.vy || 0) * 0.55, CFG.MARGIN, worldH() - CFG.MARGIN);
       this.markT = 0.7;
       game.effects.push({ type: "ring", x: this.markX, y: this.markY, r: 22, t: 0.7, color: "#ff8b3d" });
       game.flash(`${this.name} marks your path!`, "#e8a83d");
@@ -775,7 +862,7 @@ class Enemy {
     this.slamT = (this.slamT === undefined ? rand(1, this.slamCd || 3.8) : this.slamT) - dt;
     if (this.slamT <= 0) {
       this.slamT = this.slamCd || 3.8;
-      this.slam = { x: clamp(p.x + rand(-40, 40), CFG.MARGIN, CFG.W - CFG.MARGIN), y: clamp(p.y + rand(-40, 40), CFG.MARGIN, CFG.H - CFG.MARGIN), r: 58, t: 0.9 };
+      this.slam = { x: clamp(p.x + rand(-40, 40), CFG.MARGIN, worldW() - CFG.MARGIN), y: clamp(p.y + rand(-40, 40), CFG.MARGIN, worldH() - CFG.MARGIN), r: 58, t: 0.9 };
       game.effects.push({ type: "ring", x: this.slam.x, y: this.slam.y, r: 58, t: 0.9, color: this.color });
     }
   }
@@ -800,12 +887,13 @@ class Enemy {
   }
 
   /* Blink Assassin — tracks, vanishes, reappears offset, telegraph, dash, retreat */
-  behaveBlinkAssassin(dt, game, p) {
+  behaveBlinkAssassin(dt, game, p, moveSpeed) {
     if (!this.baState) { this.baState = "track"; this.baT = rand(1.2, this.dashCd || 4.5); }
     if (this.baState === "track") {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * 0.85 * dt;
-      this.y += Math.sin(ang) * this.speed * 0.85 * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * this.speed * 0.85 * dt;
+      this.y += dy * this.speed * 0.85 * dt;
       this.baT -= dt;
       if (this.baT <= 0 && dist(this, p) < 280) {
         this.baState = "vanish"; this.baT = 0.4;
@@ -819,8 +907,8 @@ class Enemy {
       if (this.baT <= 0) {
         const off = (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 2);
         const ang = p.dir + off;
-        this.x = clamp(p.x + Math.cos(ang) * 48, CFG.MARGIN, CFG.W - CFG.MARGIN);
-        this.y = clamp(p.y + Math.sin(ang) * 48, CFG.MARGIN, CFG.H - CFG.MARGIN);
+        this.x = clamp(p.x + Math.cos(ang) * 48, CFG.MARGIN, worldW() - CFG.MARGIN);
+        this.y = clamp(p.y + Math.sin(ang) * 48, CFG.MARGIN, worldH() - CFG.MARGIN);
         this.phased = false;
         this.baState = "telegraph"; this.baT = 0.5;
         game.effects.push({ type: "ring", x: this.x, y: this.y, r: this.r + 10, t: 0.5, color: "#ff4d6a" });
@@ -876,8 +964,8 @@ class Enemy {
       this.charging -= dt;
       game.effects.push({ type: "trail", x: this.x, y: this.y, t: 0.1, color: "#5ab8ff", r: 4 });
       if (this.charging <= 0) {
-        const predX = clamp(p.x + (p.vx||0)*0.6, CFG.MARGIN, CFG.W - CFG.MARGIN);
-        const predY = clamp(p.y + (p.vy||0)*0.6, CFG.MARGIN, CFG.H - CFG.MARGIN);
+        const predX = clamp(p.x + (p.vx||0)*0.6, CFG.MARGIN, worldW() - CFG.MARGIN);
+        const predY = clamp(p.y + (p.vy||0)*0.6, CFG.MARGIN, worldH() - CFG.MARGIN);
         const ang = Math.atan2(predY - this.y, predX - this.x);
         game.projectiles.push(new Projectile("enemy", this.x, this.y, Math.cos(ang)*420, Math.sin(ang)*420, 7, rand(10,14), "#5ab8ff"));
         game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
@@ -894,8 +982,8 @@ class Enemy {
       if (this.burstDelay <= 0) {
         this.burstDelay = 0.14;
         this.burstCount--;
-        const predX = clamp(p.x + (p.vx||0)*0.45, CFG.MARGIN, CFG.W - CFG.MARGIN);
-        const predY = clamp(p.y + (p.vy||0)*0.45, CFG.MARGIN, CFG.H - CFG.MARGIN);
+        const predX = clamp(p.x + (p.vx||0)*0.45, CFG.MARGIN, worldW() - CFG.MARGIN);
+        const predY = clamp(p.y + (p.vy||0)*0.45, CFG.MARGIN, worldH() - CFG.MARGIN);
         const ang = Math.atan2(predY - this.y, predX - this.x) + rand(-8,8)/100;
         game.projectiles.push(new Projectile("enemy", this.x, this.y, Math.cos(ang)*320, Math.sin(ang)*320, 5, rand(this.dmg[0],this.dmg[1]), "#5ab8ff"));
       }
@@ -974,8 +1062,8 @@ class Enemy {
       const spawned = game.enemies.filter(e=> e.summoned).length;
       if (spawned < (this.spawnMax || 2)) {
         this.portalT = this.portalCd || 9;
-        const px = clamp(this.x + rand(-80,80), CFG.MARGIN, CFG.W - CFG.MARGIN);
-        const py = clamp(this.y + rand(-80,80), CFG.MARGIN, CFG.H - CFG.MARGIN);
+        const px = clamp(this.x + rand(-80,80), CFG.MARGIN, worldW() - CFG.MARGIN);
+        const py = clamp(this.y + rand(-80,80), CFG.MARGIN, worldH() - CFG.MARGIN);
         game.effects.push({ type: "ring", x: px, y: py, r: 22, t: 1.2, color: "#a78bfa" });
         game.flash(`${this.name} opens a rift!`, "#a78bfa");
         setTimeout(()=>{
@@ -998,7 +1086,8 @@ class Enemy {
   }
 
   /* Executioner — slow, large telegraphed slam, high damage, enrage below 50% */
-  behaveExecutioner(dt, game, p) {
+  behaveExecutioner(dt, game, p, moveSpeed) {
+    moveSpeed = moveSpeed || this.speed;
     if (this.enraged2) {
       this.speed = 68;
       this.slamCd = 2.2;
@@ -1010,9 +1099,10 @@ class Enemy {
     }
     const d = dist(this, p);
     if (d > this.r + p.r + 18) {
-      const ang = Math.atan2(p.y - this.y, p.x - this.x);
-      this.x += Math.cos(ang) * this.speed * dt;
-      this.y += Math.sin(ang) * this.speed * dt;
+      const opts = { targetX: p.x, targetY: p.y, speed: moveSpeed, flank: 0 };
+      const { dx, dy } = this.steer(dt, opts);
+      this.x += dx * this.speed * dt;
+      this.y += dy * this.speed * dt;
     } else if (this.cooldown <= 0) {
       // telegraph large slam
       if (!this.slamTelegraph) {
@@ -1063,8 +1153,8 @@ class Enemy {
           game.flash("CHAINED!", "#8b5a2b");
         } else {
           // miss — chain remains as temporary obstacle
-          const mx = clamp(this.x + Math.cos(ang) * 70, CFG.MARGIN, CFG.W - CFG.MARGIN);
-          const my = clamp(this.y + Math.sin(ang) * 70, CFG.MARGIN, CFG.H - CFG.MARGIN);
+          const mx = clamp(this.x + Math.cos(ang) * 70, CFG.MARGIN, worldW() - CFG.MARGIN);
+          const my = clamp(this.y + Math.sin(ang) * 70, CFG.MARGIN, worldH() - CFG.MARGIN);
           game.obstacles = game.obstacles || [];
           const obs = { x: mx - 18, y: my - 8, w: 36, h: 16 };
           game.obstacles.push(obs);
@@ -1225,8 +1315,8 @@ class Enemy {
       game.flash(`${this.name} slips out of reach…`, "#a78bfa");
       for (let i = 0; i < 2; i++) {
         const imp = new Enemy(Object.assign({}, ENEMY_TYPES.imp, { name: "NULL MOTE" }),
-          clamp(this.x + rand(-40, 40), CFG.MARGIN, CFG.W - CFG.MARGIN),
-          clamp(this.y + rand(-40, 40), CFG.MARGIN, CFG.H - CFG.MARGIN));
+          clamp(this.x + rand(-40, 40), CFG.MARGIN, worldW() - CFG.MARGIN),
+          clamp(this.y + rand(-40, 40), CFG.MARGIN, worldH() - CFG.MARGIN));
         imp.summoned = true;
         game.enemies.push(imp);
       }
@@ -1260,8 +1350,8 @@ class Enemy {
       return;
     }
     const ang = Math.atan2(this.y - p.y, this.x - p.x) + Math.sin(game.time * 3) * 0.7;
-    this.x = clamp(this.x + Math.cos(ang) * this.speed * dt, CFG.MARGIN, CFG.W - CFG.MARGIN);
-    this.y = clamp(this.y + Math.sin(ang) * this.speed * dt, CFG.MARGIN, CFG.H - CFG.MARGIN);
+    this.x = clamp(this.x + Math.cos(ang) * this.speed * dt, CFG.MARGIN, worldW() - CFG.MARGIN);
+    this.y = clamp(this.y + Math.sin(ang) * this.speed * dt, CFG.MARGIN, worldH() - CFG.MARGIN);
     if (Math.random() < 0.2) game.effects.push({ type: "spark", x: this.x + rand(-8, 8), y: this.y + rand(-8, 8), vx: 0, vy: -30, t: 0.3, color: "#ffd166" });
   }
 
@@ -1424,8 +1514,8 @@ class Enemy {
         this.setBossState("attack", 0.4);
         game.flash(`${this.name} tears the ground!`, "#c0a8f0");
         for (let i = 0; i < b.aoe.count; i++) {
-          const zx = clamp(p.x + rand(-220, 220), CFG.MARGIN, CFG.W - CFG.MARGIN);
-          const zy = clamp(p.y + rand(-220, 220), CFG.MARGIN, CFG.H - CFG.MARGIN);
+          const zx = clamp(p.x + rand(-220, 220), CFG.MARGIN, worldW() - CFG.MARGIN);
+          const zy = clamp(p.y + rand(-220, 220), CFG.MARGIN, worldH() - CFG.MARGIN);
           game.G.aoeZones.push({
             x: zx, y: zy,
             r: b.aoe.radius, t: b.aoe.delay, max: b.aoe.delay, dmg: b.aoe.dmg, color: b.aoe.color,
@@ -1509,8 +1599,8 @@ class Enemy {
           const ang = Math.random() * Math.PI * 2;
           const dd = rand(100, 170);
           game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
-          this.x = clamp(p.x + Math.cos(ang) * dd, CFG.MARGIN, CFG.W - CFG.MARGIN);
-          this.y = clamp(p.y + Math.sin(ang) * dd, CFG.MARGIN, CFG.H - CFG.MARGIN);
+          this.x = clamp(p.x + Math.cos(ang) * dd, CFG.MARGIN, worldW() - CFG.MARGIN);
+          this.y = clamp(p.y + Math.sin(ang) * dd, CFG.MARGIN, worldH() - CFG.MARGIN);
           game.effects.push({ type: "boom", x: this.x, y: this.y, t: 0.3 });
           game.flash(`${this.name} warps!`, "#c084fc");
           game.SFX && game.SFX.teleport();
@@ -1523,8 +1613,8 @@ class Enemy {
         const dd = dist(this, p);
         if (dd < 300 && dd > 24) {
           const ang = Math.atan2(this.y - p.y, this.x - p.x);
-          p.x = clamp(p.x + Math.cos(ang) * 140 * dt, CFG.MARGIN, CFG.W - CFG.MARGIN);
-          p.y = clamp(p.y + Math.sin(ang) * 140 * dt, CFG.MARGIN, CFG.H - CFG.MARGIN);
+          p.x = clamp(p.x + Math.cos(ang) * 140 * dt, CFG.MARGIN, worldW() - CFG.MARGIN);
+          p.y = clamp(p.y + Math.sin(ang) * 140 * dt, CFG.MARGIN, worldH() - CFG.MARGIN);
           game.effects.push({ type: "trail", x: p.x, y: p.y, t: 0.2, color: "#a88cff", r: 4 });
         }
         break;
@@ -1596,8 +1686,8 @@ class Enemy {
           }
           for (let i = 0; i < (b.mechCount || 4); i++) {
             game.G.aoeZones.push({
-              x: clamp(p.x + rand(-200, 200), CFG.MARGIN, CFG.W - CFG.MARGIN),
-              y: clamp(p.y + rand(-200, 200), CFG.MARGIN, CFG.H - CFG.MARGIN),
+              x: clamp(p.x + rand(-200, 200), CFG.MARGIN, worldW() - CFG.MARGIN),
+              y: clamp(p.y + rand(-200, 200), CFG.MARGIN, worldH() - CFG.MARGIN),
               r: 60, t: 1.0, max: 1.0, dmg: b.aoe ? b.aoe.dmg : [6, 9], color: "#7fd4e8",
             });
           }
@@ -1613,8 +1703,8 @@ class Enemy {
           game.flash(`${this.name} calls down the storm!`, "#ffd166");
           game.SFX && game.SFX.boss();
           for (let i = 0; i < n; i++) {
-            const zx = clamp(p.x + rand(-70, 70) + i * 45 - n * 22, CFG.MARGIN, CFG.W - CFG.MARGIN);
-            const zy = clamp(p.y + rand(-70, 70) + i * 35 - n * 17, CFG.MARGIN, CFG.H - CFG.MARGIN);
+            const zx = clamp(p.x + rand(-70, 70) + i * 45 - n * 22, CFG.MARGIN, worldW() - CFG.MARGIN);
+            const zy = clamp(p.y + rand(-70, 70) + i * 35 - n * 17, CFG.MARGIN, worldH() - CFG.MARGIN);
             game.G.aoeZones.push({ x: zx, y: zy, r: 52, t: 0.8, max: 0.8, dmg: [9, 13], color: "#ffd166" });
             game.effects.push({ type: "ring", x: zx, y: zy, r: 52, t: 0.8, color: "#ffd166" });
           }
@@ -1629,14 +1719,14 @@ class Enemy {
           game.flash(`${this.name} stokes the forge!`, "#ffb45e");
           game.shake = Math.max(game.shake, 0.2);
           for (let i = 0; i < 4; i++) {
-            const zx = rand(CFG.MARGIN + 20, CFG.W - CFG.MARGIN - 20);
-            const zy = rand(CFG.MARGIN + 20, CFG.H - CFG.MARGIN - 20);
+            const zx = rand(CFG.MARGIN + 20, worldW() - CFG.MARGIN - 20);
+            const zy = rand(CFG.MARGIN + 20, worldH() - CFG.MARGIN - 20);
             game.G.aoeZones.push({ x: zx, y: zy, r: 64, t: 0.9 + i * 0.25, max: 0.9, dmg: [9, 13], color: "#ffb45e" });
             game.effects.push({ type: "ring", x: zx, y: zy, r: 64, t: 0.9 + i * 0.25, color: "#ffb45e" });
           }
           if (typeof spawnHazardZone === "function") {
             for (let i = 0; i < 2; i++) {
-              spawnHazardZone(rand(CFG.MARGIN + 40, CFG.W - CFG.MARGIN - 40), rand(CFG.MARGIN + 40, CFG.H - CFG.MARGIN - 40),
+              spawnHazardZone(rand(CFG.MARGIN + 40, worldW() - CFG.MARGIN - 40), rand(CFG.MARGIN + 40, worldH() - CFG.MARGIN - 40),
                 { r: 44, life: 4, dps: 7, color: "#ff8b3d" });
             }
           }
@@ -1656,8 +1746,8 @@ class Enemy {
             });
             const ang = Math.random() * Math.PI * 2;
             const e = new Enemy(def,
-              clamp(this.x + Math.cos(ang) * 60, CFG.MARGIN, CFG.W - CFG.MARGIN),
-              clamp(this.y + Math.sin(ang) * 60, CFG.MARGIN, CFG.H - CFG.MARGIN));
+              clamp(this.x + Math.cos(ang) * 60, CFG.MARGIN, worldW() - CFG.MARGIN),
+              clamp(this.y + Math.sin(ang) * 60, CFG.MARGIN, worldH() - CFG.MARGIN));
             e.summoned = true;   // echoes don't count toward the clear
             e.echoTtl = 9;       // ...and can't flood the arena
             game.enemies.push(e);
@@ -1676,8 +1766,8 @@ class Enemy {
           game.shake = Math.max(game.shake, 0.2);
           const ang = Math.atan2(p.y - this.y, p.x - this.x);
           for (let i = 1; i <= 6; i++) {
-            const zx = clamp(this.x + Math.cos(ang) * i * 90 + rand(-30, 30), CFG.MARGIN, CFG.W - CFG.MARGIN);
-            const zy = clamp(this.y + Math.sin(ang) * i * 90 + rand(-30, 30), CFG.MARGIN, CFG.H - CFG.MARGIN);
+            const zx = clamp(this.x + Math.cos(ang) * i * 90 + rand(-30, 30), CFG.MARGIN, worldW() - CFG.MARGIN);
+            const zy = clamp(this.y + Math.sin(ang) * i * 90 + rand(-30, 30), CFG.MARGIN, worldH() - CFG.MARGIN);
             game.G.aoeZones.push({ x: zx, y: zy, r: 56, t: 0.5 + i * 0.22, max: 0.5, dmg: [10, 14], color: "#ff8b3d" });
             game.effects.push({ type: "ring", x: zx, y: zy, r: 56, t: 0.5 + i * 0.22, color: "#ff8b3d" });
           }
@@ -1848,7 +1938,7 @@ class Projectile {
   /* chapter two: acid globs / webs splash into a lingering floor zone when they land */
   splash(game) {
     if (!this.pool || typeof spawnHazardZone !== "function") return;
-    spawnHazardZone(clamp(this.x, CFG.MARGIN, CFG.W - CFG.MARGIN), clamp(this.y, CFG.MARGIN, CFG.H - CFG.MARGIN), this.pool);
+    spawnHazardZone(clamp(this.x, CFG.MARGIN, worldW() - CFG.MARGIN), clamp(this.y, CFG.MARGIN, worldH() - CFG.MARGIN), this.pool);
   }
   update(dt, game) {
     const prevX = this.x, prevY = this.y;
@@ -1895,23 +1985,23 @@ class Projectile {
     this.ttl -= dt;
     // God Run perk 3: Sword Bounce — player projectiles bounce
     const canBounce = G.difficulty === "godrun" && typeof isGodPerkUnlocked === "function" && isGodPerkUnlocked(3) && this.team === "player";
-    if (this.x < 0 || this.x > CFG.W || this.y < 0 || this.y > CFG.H) {
+    if (this.x < 0 || this.x > worldW() || this.y < 0 || this.y > worldH()) {
       if (this.bounce > 0 && (this.team === "enemy" || this.chakram || this.ricocheting)) {
         /* ricochet: enemy glass shards + player chakram/ricochet shots carom off walls */
-        if (this.x < 0 || this.x > CFG.W) this.vx = -this.vx;
-        if (this.y < 0 || this.y > CFG.H) this.vy = -this.vy;
-        this.x = clamp(this.x, 0, CFG.W);
-        this.y = clamp(this.y, 0, CFG.H);
+        if (this.x < 0 || this.x > worldW()) this.vx = -this.vx;
+        if (this.y < 0 || this.y > worldH()) this.vy = -this.vy;
+        this.x = clamp(this.x, 0, worldW());
+        this.y = clamp(this.y, 0, worldH());
         this.bounce--;
         this.hitSet.clear();                       // a carom lets it cut the same foe again
         if (this.chakram) this.returning = true;   // the wall sends the disc home
         game.effects.push({ type: "spark", x: this.x, y: this.y, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, t: 0.2, color: this.color });
         SFX.hit();
       } else if (canBounce && this.ttl > 0.5) {
-        if (this.x < 0 || this.x > CFG.W) this.vx = -this.vx * 0.95;
-        if (this.y < 0 || this.y > CFG.H) this.vy = -this.vy * 0.95;
-        this.x = clamp(this.x, 0, CFG.W);
-        this.y = clamp(this.y, 0, CFG.H);
+        if (this.x < 0 || this.x > worldW()) this.vx = -this.vx * 0.95;
+        if (this.y < 0 || this.y > worldH()) this.vy = -this.vy * 0.95;
+        this.x = clamp(this.x, 0, worldW());
+        this.y = clamp(this.y, 0, worldH());
         this.bounces = (this.bounces || 0) + 1;
         if (this.bounces > 3) this.ttl = 0;
         else {

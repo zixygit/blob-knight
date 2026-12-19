@@ -18,6 +18,11 @@ const CFG = {
 
 const MAX_LEVEL = 16;   /* chapter two: the sundered depths (12-16) */
 
+/* big scrolling arenas — every real depth is 2×2 screens (tutorial stays 1 screen) */
+const WORLD = { W: CFG.W * 2, H: CFG.H * 2 };
+function worldW() { return (typeof G !== "undefined" && G.level === 0) ? CFG.W : WORLD.W; }
+function worldH() { return (typeof G !== "undefined" && G.level === 0) ? CFG.H : WORLD.H; }
+
 /* global challenge tuning — the realm runs ~70% hotter than it used to.
    Each dial stays moderate; together they compound to the target. */
 const CHALLENGE = {

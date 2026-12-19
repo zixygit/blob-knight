@@ -1,8 +1,8 @@
 # 🫧 BLOB KNIGHT
 
-Ten depths. One sword. One very determined blob.
+Sixteen depths. One sword. One very determined blob.
 
-![Version](https://img.shields.io/badge/version-0.05-blue)
+![Version](https://img.shields.io/badge/version-0.06-blue)
 
 A vanilla-JS canvas action RPG — no engines, no frameworks. You are the last of the Blob Knights: swing the sword with one hand, blast ranged weapons with the other, and throw everything else you own at the dark.
 
@@ -40,20 +40,21 @@ Touch (mobile): on-screen joystick + button cluster (sword, ranged, bomb, dash, 
 
 ## Features
 
+- **Big scrolling maps** — every depth is a 2×2-screen arena (1600×1200) with a clamped follow camera and a full-map minimap showing the current viewport; only the first-run tutorial stays in a single 800×600 room
 - **Two-hand combat** — sword + ranged weapon fire on separate keys
 - **Tools**: bombs, turrets, bear traps with a visible tool belt in the HUD
-- **12 enemy types** + elite modifiers + 10 bosses with pattern libraries, signature mechanics (guards, blinks, tremors, charge, tide, gravity wells), enrage and desperation phases
-- **Progression**: XP + silent auto level-ups, combo ramp, perks, weapon levels, classes (Knight/Ranger/Mage), artifacts, meta shrine
+- **16 depths, 34 enemy types and 16 bosses** with pattern libraries, signature mechanics (guards, blinks, tremors, charge, tide, gravity wells), enrage and desperation phases
+- **Progression**: 21 weapons, 6 cursed items, 5 synergies, XP + silent auto level-ups, combo ramp, perks, weapon levels, classes (Knight/Ranger/Mage), artifacts, meta shrine
 - **Meta**: save/continue, daily challenge, New Game+, difficulty (CASUAL → GOD RUN — 2 HP forever), stats, bestiary, achievements, journal
 - **Feel**: post-hit invincibility, hit-stop, screen shake, damage popups, closing-ring attack telegraphs, objective chip, screen-size zoom setting
 - **Mobile-ready**: touch controls, responsive layout, no-zoom viewport, auto-pause
-- **Tech**: procedural synth music/SFX, parallax, minimap, gamepad, Vite, Tauri
+- **Tech**: procedural synth music/SFX, world landmarks, full-map minimap, gamepad, Vite, Tauri
 
 ## Tests / tooling
 
 ```bash
 npm run dev            # Vite dev server → http://localhost:8123
-npm test               # Playwright suite (39 specs)
+npm test               # Playwright suite (46 specs)
 npm run perf           # frame-cost probe (ms/frame at 5 entity counts)
 npm run perf:compare   # diff against tools/perf/baseline.json
 npm run verify         # tests + perf regression check + production build

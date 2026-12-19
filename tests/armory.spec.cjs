@@ -190,7 +190,7 @@ test.describe("armory & merchant", () => {
       game.lastWeapon = "ricochet";
       attackRicochet(game);
       const shot = game.projectiles[0];
-      shot.x = CFG.W - 1; shot.vx = 400;
+      shot.x = worldW() - 1; shot.vx = 400;
       shot.update(0.016, game);
       out.ricochetBounce = shot.vx < 0 && shot.bounce === 2;
       // chakram returns home
