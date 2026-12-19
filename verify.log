@@ -1,0 +1,66 @@
+﻿[2mreusing existing server on http://127.0.0.1:8123[0m
+
+[1mΓû╢ Playwright suite[0m [2m(npx playwright test --reporter=line)[0m
+node : npm notice run blob-knight@0.0.5 npx
+At line:2 char:1
++ node tools/verify.mjs --skip-perf --skip-build 2>&1 | Out-File -FileP ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm notice run blob-knight@0.0.5 npx:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm notice run playwright test --reporter=line
+
+Running 43 tests using 8 workers
+
+[1/43] tests\menu.spec.cjs:6:3 ΓÇ║ main menu ΓÇ║ PLAY stays on-screen no matter how the panels expand
+[2/43] tests\expansion.spec.cjs:10:3 ΓÇ║ chapter two expansion ΓÇ║ all 16 levels configure and spawn without errors
+[3/43] tests\ai.spec.cjs:7:3 ΓÇ║ boss & enemy AI ΓÇ║ a stung former lord wakes into its ORIGINAL fight ΓÇö no free kills
+[4/43] tests\armory.spec.cjs:7:3 ΓÇ║ armory & merchant ΓÇ║ sword swings slightly faster; animation stays in sync
+[5/43] tests\tutorial.spec.cjs:3:1 ΓÇ║ tutorial completes into level 1
+[6/43] tests\smoke.spec.cjs:7:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ fresh run: menu, start, kill, shop, next level
+[7/43] tests\feel.spec.cjs:7:3 ΓÇ║ BLOB KNIGHT feel ΓÇ║ movement ramps up instead of snapping to full speed
+[8/43] tests\replay.spec.cjs:7:3 ΓÇ║ replayability ΓÇ║ encounters: seeded, varied, and readable early
+[9/43] tests\menu.spec.cjs:31:3 ΓÇ║ main menu ΓÇ║ panels auto-collapse each other; EXIT leaves via a farewell screen
+[10/43] tests\armory.spec.cjs:22:3 ΓÇ║ armory & merchant ΓÇ║ shop shows six categories; stock rolls per run and purchases work
+[11/43] tests\expansion.spec.cjs:51:3 ΓÇ║ chapter two expansion ΓÇ║ every new archetype updates, fights, and dies cleanly
+[12/43] tests\feel.spec.cjs:61:3 ΓÇ║ BLOB KNIGHT feel ΓÇ║ releasing the key coasts briefly, then stops
+[13/43] tests\ai.spec.cjs:58:3 ΓÇ║ boss & enemy AI ΓÇ║ boss state machine: intro ΓåÆ chase ΓåÆ attack ΓåÆ recovery ΓåÆ phase
+[14/43] tests\replay.spec.cjs:55:3 ΓÇ║ replayability ΓÇ║ shop stock: rotates by seed, honors gates, reroll restocks
+[15/43] tests\feel.spec.cjs:109:3 ΓÇ║ BLOB KNIGHT feel ΓÇ║ dash bursts, then drops back to run speed
+[16/43] tests\ai.spec.cjs:105:3 ΓÇ║ boss & enemy AI ΓÇ║ pack tactics: the mark calls cover fire; webs feed the charger
+[17/43] tests\replay.spec.cjs:112:3 ΓÇ║ replayability ΓÇ║ synergies: discovered on ownership and actually function
+[18/43] tests\expansion.spec.cjs:88:3 ΓÇ║ chapter two expansion ΓÇ║ wave encounters chain, then the boss arrives
+[19/43] tests\armory.spec.cjs:85:3 ΓÇ║ armory & merchant ΓÇ║ weapons gate by depth, unlock, equip into the right hand, and persist
+tests\tutorial.spec.cjs:3:1 ΓÇ║ tutorial completes into level 1
+TUTORIAL OK ΓåÆ level 1 phase play
+
+[20/43] tests\feel.spec.cjs:155:3 ΓÇ║ BLOB KNIGHT feel ΓÇ║ a press during recovery is buffered, not dropped
+[21/43] tests\ai.spec.cjs:142:3 ΓÇ║ boss & enemy AI ΓÇ║ BOLT MAW eats shots, bursts them back, and dies to steel
+[22/43] tests\replay.spec.cjs:175:3 ΓÇ║ replayability ΓÇ║ elites: venomous bites chill, phasing elites dodge, kills pay out
+[23/43] tests\expansion.spec.cjs:112:3 ΓÇ║ chapter two expansion ΓÇ║ boss phase gating: kits unlock at enrage thresholds
+[24/43] tests\armory.spec.cjs:120:3 ΓÇ║ armory & merchant ΓÇ║ every new weapon fires, deals damage, and behaves as designed
+[25/43] tests\smoke.spec.cjs:56:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ sword hits build the combo ramp; kills refresh it
+[26/43] tests\ai.spec.cjs:180:3 ΓÇ║ boss & enemy AI ΓÇ║ PHANTOM SABER: the swing carries you ΓÇö with i-frames
+[27/43] tests\replay.spec.cjs:215:3 ΓÇ║ replayability ΓÇ║ secret rooms: cracks open on touch and pay out varied rewards
+[28/43] tests\expansion.spec.cjs:142:3 ΓÇ║ chapter two expansion ΓÇ║ floor hazards spawn from acid globs and expire
+[29/43] tests\armory.spec.cjs:217:3 ΓÇ║ armory & merchant ΓÇ║ cursed items: each applies its boon AND its drawback
+[30/43] tests\replay.spec.cjs:255:3 ΓÇ║ replayability ΓÇ║ trials: offer ΓåÆ fight ΓåÆ reward; untouched fails on a graze
+[31/43] tests\expansion.spec.cjs:174:3 ΓÇ║ chapter two expansion ΓÇ║ full run: level 16 boss dies and the game is won
+[32/43] tests\armory.spec.cjs:269:3 ΓÇ║ armory & merchant ΓÇ║ shop consumables: power/swift potions buff for 30s, lifestone stacks
+[33/43] tests\smoke.spec.cjs:93:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ level-up auto-applies without blocking play
+[34/43] tests\replay.spec.cjs:300:3 ΓÇ║ replayability ΓÇ║ mini-bosses: warden erases shots; paragon parries; kills pay vouchers
+[35/43] tests\expansion.spec.cjs:192:3 ΓÇ║ chapter two expansion ΓÇ║ PHOENIX GEM revive fires once, then death stands
+[36/43] tests\smoke.spec.cjs:116:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ post-hit invincibility window absorbs follow-up hits
+[37/43] tests\replay.spec.cjs:356:3 ΓÇ║ replayability ΓÇ║ modifiers bind runs; unlocks gate them; NG+ deepens bosses
+[38/43] tests\replay.spec.cjs:419:3 ΓÇ║ replayability ΓÇ║ hidden finds: gilded mimic bolts; the echo blade hums
+[39/43] tests\smoke.spec.cjs:133:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ GOD RUN clamps max HP to 2 forever
+[40/43] tests\smoke.spec.cjs:151:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ boss shield windows block damage
+[41/43] tests\smoke.spec.cjs:170:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ pause menu offers RESTART RUN; settings offer SCREEN SIZE
+[42/43] tests\smoke.spec.cjs:189:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ death ΓåÆ TRY AGAIN restarts instantly ΓÇö no name screen, no menu detour
+[43/43] tests\smoke.spec.cjs:211:3 ΓÇ║ BLOB KNIGHT smoke ΓÇ║ mobile: menu tappable, HUD above canvas, fixed joystick, spread buttons
+  43 passed (8.5s)
+
+[1mΓöÇΓöÇ verify summary ΓöÇΓöÇ[0m
+  tests    [32mPASS[0m
+
+[32mall steps passed.[0m
